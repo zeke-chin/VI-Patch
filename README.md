@@ -105,6 +105,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > **Choose your patches** in `/data/vi-patch/vipatch.txt` (made on the first run). Set a patch to `1` for on or `0` for off, then send the payload again before you start the game.
 >
 > ```ini
+> Language=auto
 > 60 FPS=1
 > 40 FPS=0
 > 120 Hz=1
@@ -139,6 +140,18 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 
 > [!IMPORTANT]
 > The patches are made for game version **01.002.001** and **01.002.002** only.
+
+### Menu language
+
+The VI-PATCH tab and the hidden settings rows can be shown in another language (payload only, needs `Unlock hidden settings=1`).
+
+1. Copy a language file from [`src/lang/`](src/lang) to `/data/vi-patch/lang/` on the console, e.g. `/data/vi-patch/lang/zh-Hans.txt`.
+2. In `vipatch.txt`, `Language=auto` (the default) uses the console's language; `Language=zh-Hans` picks a file by name, `Language=en` keeps English.
+3. Start GTA VI. `payload.log` shows the language that was used.
+
+No file for the language = English, as before. File names are language codes: `ja`, `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de`, `es`, `it`, `pt-BR`, `ru`, `pl`, ... (`pt-BR` falls back to `pt.txt`).
+
+**Translating:** copy [`src/lang/en.txt`](src/lang/en.txt) to `<code>.txt` and translate the text after each `=`. Keys you leave out stay English. All texts share one area of 3527 bytes in the game; `python3 lang/langtool.py lang/<code>.txt` (in `src/`) checks a file and shows what would not fit.
 
 ---
 

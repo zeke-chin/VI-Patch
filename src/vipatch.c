@@ -150,8 +150,10 @@ static int phys_rw(uint64_t va, void *buf, size_t len, int wr) {
 /* ------------------------------------------------------------ config: /data/vi-patch/vipatch.txt */
 #define CFG DIR_ "/vipatch.txt"
 static int g_on[32];
+static char g_lang[24] = "auto";   /* Language=auto | en | <code>: menu text from /data/vi-patch/lang/<code>.txt (lang.h) */
 static void load_config(int n) {
     for (int i = 0; i < n; i++) g_on[i] = GROUPS[i].def;
+    snprintf(g_lang, sizeof g_lang, "auto");
     FILE *f = fopen(CFG, "r");
     if (!f) {
         f = fopen(CFG, "w");
@@ -167,14 +169,16 @@ static void load_config(int n) {
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
-                       "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n\n");
+                       "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
+                       "# Language: menu text from /data/vi-patch/lang/<code>.txt (auto = console language, en = English).\n\n");
+            fprintf(f, "Language=auto\n");
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }
         lg("no config: wrote defaults to " CFG);
         return;
     }
-    char b[256]; int seen[32] = {0}, lastnl = 1;
+    char b[256]; int seen[32] = {0}, lastnl = 1, seen_lang = 0;
     while (fgets(b, sizeof b, f)) {
         size_t bl = strlen(b); lastnl = bl && b[bl - 1] == '\n';
         char *eq = strchr(b, '=');
@@ -184,11 +188,26 @@ static void load_config(int n) {
         while (*k == ' ' || *k == '\t') k++;
         while (e >= k && (*e == ' ' || *e == '\t')) *e-- = 0;
         int i;
+        if (!strcasecmp(k, "Language")) {                               /* not a patch: the menu language (lang.h) */
+            char *v = eq + 1, *z;
+            while (*v == ' ' || *v == '\t') v++;
+            for (z = v; (*z >= 'a' && *z <= 'z') || (*z >= 'A' && *z <= 'Z') || (*z >= '0' && *z <= '9') || *z == '-' || *z == '_'; z++) {}   /* a file name, nothing else */
+            *z = 0;
+            snprintf(g_lang, sizeof g_lang, "%s", *v ? v : "auto");
+            seen_lang = 1;
+            continue;
+        }
         if (!strcasecmp(k, "No Dynamic Gradient")) k = "No Dark Edges";   /* old name from 1.6 test builds */
         for (i = 0; i < n; i++) if (!strcasecmp(k, GROUPS[i].name)) { g_on[i] = atoi(eq + 1) != 0; seen[i] = 1; break; }
         if (i == n) lg("config: unknown patch '%s'", k);
     }
     fclose(f);
+    if (!seen_lang && (f = fopen(CFG, "a"))) {                            /* config from an older payload: add the Language line */
+        if (!lastnl) { fputc('\n', f); lastnl = 1; }
+        fprintf(f, "Language=auto\n");
+        fclose(f);
+        lg("config: added 'Language=auto'");
+    }
     /* a newer payload has patches the file does not list yet: add them with their default */
     for (int i = 0; i < n; i++) {
         if (seen[i]) continue;
@@ -360,6 +379,7 @@ static const char *WXN[17] = { "am_sunny", "am_clear", "am_scattered_clouds", "a
     "am_tropical_storm", "am_hurricane", "hail", "sandstorm" };
 static const uint8_t WXI[17] = { 0x15, 0x13, 0x1a, 0x1b, 0x1f, 0x20, 0x16, 0x18, 0x28, 0x25, 0x24, 0x23, 0x2b, 0x2c, 0x2d, 0x0d, 0x0e };
 static uint32_t joaat_l(const char *s) { uint32_t h = 0; for (; *s; s++) { h += (uint8_t)*s; h += h << 10; h ^= h >> 6; } h += h << 3; h ^= h >> 11; return h + (h << 15); }
+#include "lang.h"   /* menu language: /data/vi-patch/lang/<code>.txt */
 static int wx_index(int v) {
     uint32_t n = 0, h = joaat_l(WXN[v - 1]), x = 0; uint64_t arr = 0;
     if (!phys_rw(g_base + W_, &n, 4, 0) && !phys_rw(g_base + W_ + 0x38, &arr, 8, 0) && arr && n && n < 1024)
@@ -1577,13 +1597,15 @@ static void ri_label(void) {
     if (on != seen) { seen = on; seen_t = now_ms(); }
     if (now_ms() - seen_t >= 500) g_lbl_on = seen == 1;
     phys_rw(g_base + RI_STG, song, sizeof song - 1, 0);
+    const char *nm = lang_ui(RC_HASH, "Custom");   /* the station's name in the menu language (lang.h) */
+    if (strlen(nm) > 32) nm = "Custom";
     if (g_lbl_on && song[0]) {                     /* R2 / L2 hint with the game's own glyphs (lowbit's label) */
         static const char hint[] = "~n~~INPUT_SCRIPT_LT~ ~INPUT_SCRIPT_RT~ Skip song";
-        size_t room = RI_LBL_N - 1 - 9 - (sizeof hint - 1), n = strnlen(song, sizeof song - 1);
+        size_t room = RI_LBL_N - 1 - (strlen(nm) + 3) - (sizeof hint - 1), n = strnlen(song, sizeof song - 1);
         if (n > room) { n = room; while (n && ((unsigned char)song[n] & 0xC0) == 0x80) n--; }
         song[n] = 0;
-        snprintf(t, sizeof t, "Custom~n~%s%s", song, hint);
-    } else snprintf(t, sizeof t, "Custom");
+        snprintf(t, sizeof t, "%s~n~%s%s", nm, song, hint);
+    } else snprintf(t, sizeof t, "%s", nm);
     size_t l = strlen(g_lbl_last) + 1;                 /* the bss clear or the capture cave wrote over our text: again */
     if (mine && g_lbl_last[0] && (rc_rd(str, now, l) || memcmp(now, g_lbl_last, l))) g_lbl_last[0] = 0;
     if (!strcmp(t, g_lbl_last)) return;
@@ -2036,19 +2058,25 @@ static uint64_t patch_game(pid_t pid, int n) {
     /* wait until the code is loaded: every group either original or already patched (max 60 s) */
     for (int t = 0; t < 3000; t++) {
         int ready = 1;
-        for (int i = 0; i < n; i++) { if (!g_on[i]) continue; st[i] = group_state(base, &GROUPS[i]); if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0; }
+        for (int i = 0; i < n; i++) {
+            struct pgroup lt;
+            if (!g_on[i]) continue;
+            st[i] = group_state(base, lang_group(&GROUPS[i], &lt));
+            if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0;
+        }
         if (ready) break;
         usleep(20000);
     }
     for (int i = 0; i < n; i++) {
-        const struct pgroup *g = &GROUPS[i];
+        struct pgroup lt;
+        const struct pgroup *g = lang_group(&GROUPS[i], &lt);   /* g_names: with the menu language's strings (lang.h) */
         if (!g_on[i]) continue;
         if (g->l == gV) {                 /* FOV and Ultrawide share the projection hook: Ultrawide wins */
             int uw = 0;
             for (int j = 0; j < n; j++) if (g_on[j] && (GROUPS[j].l == gW21 || GROUPS[j].l == gW32)) uw = 1;
             if (uw) { lg("%s: off (an Ultrawide patch is on; they can't be used together)", g->name); continue; }
         }
-        if (g->l == g_names && base != 0x400000) { lg("%s: SKIPPED (eboot base is not 0x400000)", g->name); skipped++; continue; }
+        if (GROUPS[i].l == g_names && base != 0x400000) { lg("%s: SKIPPED (eboot base is not 0x400000)", g->name); skipped++; continue; }
         if (st[i] == S_ORIG) st[i] = group_state(base, g);   /* re-check: an earlier patch may share these bytes */
         if (st[i] == S_DONE) { lg("%s: already in place", g->name); already++; continue; }
         if (st[i] != S_ORIG) { lg("%s: SKIPPED (bytes are not 01.002.001 originals, state %d)", g->name, st[i]); skipped++; continue; }
@@ -2086,6 +2114,7 @@ int main(void) {
     for (int i = 0; i < ng; i++) if (!strcmp(GROUPS[i].name, "FOV")) fovg = &GROUPS[i];
     load_config(ng);
     for (int i = 0; i < ng; i++) lg("%s=%d", GROUPS[i].name, g_on[i]);
+    lang_load();
     if (hz_wanted() && !access(DIR_ "/hfr_shellcore.on", F_OK)) hfr_shellcore();   /* ShellCore HFR port: opt-in only (file hfr_shellcore.on) */       /* 120 Hz: let ShellCore keep the app's 120 Hz mode (PS Patch System port) */
     int ft, fp; fov_read(&ft, &fp);          /* writes a default fov.txt if there is none */
     lg("fov.txt: %d%% / %d%%", ft, fp);
@@ -2101,6 +2130,7 @@ int main(void) {
             pid = wait_game();
             load_config(ng);                 /* the game just started: read vipatch.txt again (edited while we waited) */
             for (int i = 0; i < ng; i++) lg("now %s=%d", GROUPS[i].name, g_on[i]);
+            lang_load();                     /* language file / Language= may have changed too */
             player_restart();                /* rescan: music added / USB plugged in while we waited */
         }
         if (hz_wanted() && !kill(pid, SIGSTOP)) {   /* early, before the game opens the screen / sets up memory */

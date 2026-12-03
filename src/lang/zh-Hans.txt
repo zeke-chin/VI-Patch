@@ -1,0 +1,82 @@
+# VI-Patch 菜单文字：简体中文（Simplified Chinese）
+# 放到 /data/vi-patch/lang/zh-Hans.txt；vipatch.txt 里 Language=auto（主机语言为简体中文时自动使用）或 Language=zh-Hans。
+# 键与英文见 lang/en.txt。检查字节占用：python3 lang/langtool.py lang/zh-Hans.txt
+
+# --- 镜头（游戏自带的隐藏设置）
+0xd95ac7f9=视野
+0x4823f6ea=调整第一人称视野。
+0x01f06877=载具视野
+0xc01f7b03=调整载具内的第一人称视野。
+0x3f5aef60=镜头自动回正
+0x33b70478=自动将第一人称镜头保持水平。
+0x56b94203=镜头晃动
+0xe2fad124=调整第一人称镜头在移动时的晃动幅度。
+0x79133599=倒地时第一人称
+0x42284d54=角色倒地（布娃娃）时保持第一人称视角。
+0xc7a6d2dd=掩体中第一人称
+0x1551c556=躲在掩体后时使用第一人称镜头。
+0x9a2d44bb=载具中第一人称
+0x207c42a3=在载具内使用第一人称镜头。
+0xefd8009a=第一人称引擎盖视角
+0xe017741f=将引擎盖镜头作为载具的第一人称视角。
+0x7cc2c84b=在水下时保持第一人称视角。
+0xe4788ea0=第一人称瞄准与环视
+
+# --- VI-PATCH 标签页与分组（标签页名保留英文）
+0x248a128e=VI-Patch
+vip_tab=VI-PATCH
+vip_sec_world=世界
+vip_sec_picture=画面
+vip_sec_experimental=实验功能
+vip_sec_screen=屏幕
+vip_sec_start=游戏启动
+
+# --- 选项
+vip_ultrawide=超宽屏
+vip_ultrawide_desc=0 = 关，1 = 21:9，2 = 32:9。用于超宽显示器：请将显示器设为拉伸/全宽。开启时第三人称视野调节不生效。VI-Patch 新增。
+vip_skip_logos=跳过开场标志
+vip_skip_logos_desc=跳过游戏启动时的标志动画，下次启动游戏时生效。VI-Patch 新增。
+vip_uncensored=未删减内容
+vip_uncensored_desc=实验功能。画面中已有的人物可能要等切换场景或区域后才会变化。VI-Patch 新增。
+vip_no_dof=关闭景深
+vip_no_dof_desc=移除背景模糊（景深）。VI-Patch 新增。
+vip_no_lens_flare=关闭镜头光晕
+vip_no_lens_flare_desc=移除太阳和灯光产生的镜头光晕。VI-Patch 新增。
+vip_no_vignette=关闭暗角
+vip_no_vignette_desc=移除高速驾驶或瞄准时屏幕四角的暗角。VI-Patch 新增。
+vip_sec_radio=电台
+vip_radio_on=自定义电台
+vip_radio_on_desc=播放你自己的音乐（/data/vi-patch/radio 或 U 盘 radio 文件夹中的文件）。需要运行 vi-radio.elf，并关闭游戏电台。VI-Patch 新增。
+vip_radio_vol=电台音量
+vip_radio_vol_desc=仅调节 VI-Patch 电台音乐的音量（不影响游戏和 PS5 音量）。0-10，默认 10 = 100%。VI-Patch 新增。
+vip_radio_car=仅在车内播放
+vip_radio_car_desc=开：仅在载具内播放音乐，步行时暂停。关：随处播放。VI-Patch 新增。
+vip_radio_next=下一首
+vip_radio_next_desc=打开即切到下一首。需要运行 vi-radio.elf。VI-Patch 新增。
+vip_radio_prev=上一首
+vip_radio_prev_desc=打开即返回上一首。需要运行 vi-radio.elf。VI-Patch 新增。
+vip_radio_custom=自定义
+vip_no_bloom=关闭泛光
+vip_no_bloom_desc=移除灯光、太阳和天空周围的泛光。可与“关闭镜头光晕”同时使用。VI-Patch 新增。
+vip_no_motion_blur=关闭动态模糊
+vip_no_motion_blur_desc=完全移除高速驾驶或转动镜头时的动态模糊（游戏设置只能减弱）。VI-Patch 新增。
+vip_no_dark_edges=关闭边缘暗影
+vip_no_dark_edges_desc=移除屏幕上下及两侧的暗色阴影。VI-Patch 新增。
+vip_time_of_day=游戏时间
+vip_time_of_day_desc=1-24 将时钟设为该整点，时间继续流逝。0 = 不修改时钟。VI-Patch 新增。
+vip_sec_camera=镜头
+vip_fp_fov=第一人称视野
+vip_fp_fov_desc=0 = 关：仅使用游戏设置（镜头 > 第一人称 > 视野）。1-74 在此基础上放大或缩小第一人称视野：14 = 100%，每级 5%（35% 至 400%）。VI-Patch 新增。
+vip_gyro=体感瞄准
+vip_gyro_desc=步行时按住 L2 并转动手柄瞄准（默认关闭）。第三人称/第一人称：选择生效的视角（第一人称在按 R3 机瞄时也生效）。灵敏度 10 = 1:1（1-30）。VI-Patch 新增。
+vip_gyro_tp=体感：第三人称
+vip_gyro_fp=体感：第一人称
+vip_gyro_sens=体感灵敏度
+vip_color_filter=色彩滤镜
+vip_color_filter_desc=0 关，1 罪城霓虹，2 迈阿密粉，3 墨西哥滤镜，4 黄金时刻，5 合成波，6 黑色电影，7 老电影，8 夜视，9 漂白，10 冷蓝，11 矩阵。作者 SoftCastleCode。
+vip_filter_strength=滤镜强度
+vip_filter_strength_desc=0 = 每种滤镜使用自身强度，1-10 = 10%-100%。
+vip_no_cam_shake=关闭镜头抖动
+vip_no_cam_shake_desc=移除射击、爆炸和高速驾驶时的镜头抖动，手柄震动保留。VI-Patch 新增。
+vip_weather=天气
+vip_weather_desc=0 = 正常天气。1 晴，2 晴朗，3 少云，4 多云，5 阴天，6 霾，7 薄雾，8 雾，9 毛毛雨，10 阵雨，11 雨，12 大雨，13 雷暴，14 热带风暴，15 飓风，16 冰雹，17 沙尘暴。VI-Patch 新增。

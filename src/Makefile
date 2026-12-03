@@ -7,5 +7,5 @@ all:
 	cd ../radio/custom && xxd -i radiocustom.elf > ../../payload/radiocustom_elf.h
 	python3 mk_icon_h.py $(ICON) ri_icon.h
 	python3 fnv.py ../radio/vi-radio.elf ../radio/custom/radiocustom.elf
-	$(CC) $(CFLAGS) -o vi-patch.elf vipatch.c
-	$(CC) $(CFLAGS) -DPRIVATE -o vi-patch-private.elf vipatch.c
+	$(CC) $(CFLAGS) -o vi-patch.elf vipatch.c -lSceSystemService
+	$(CC) $(CFLAGS) -DPRIVATE -o vi-patch-private.elf vipatch.c -lSceSystemService
