@@ -2779,6 +2779,7 @@ static void own_tick(void) {
         if (!g_on[i] || !in_own(g)) continue;
         int st = g_own ? group_state(g_base, g) : S_FAIL;
         if (st == S_DONE) { lg("%s: already in place (own memory block)", g->name); continue; }
+        if (st == S_MIXED && g->l == gNPC) { lg("%s: code of another build in the block: npc_tick_payload swaps it", g->name); continue; }
         if (st != S_ORIG || apply_group(g_base, g)) { lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st); bad++; continue; }
         lg("%s: applied (own memory block)", g->name); ok++;
     }
@@ -2888,6 +2889,27 @@ static void npc_tick_payload(void) {
         }
         return;
     }
+    if (ours && !g_npc_hook && group_state(g_base, &GROUPS[gi]) != S_DONE) {
+        /* hooked by another build of this mod (payload sent again with a new npc.c): swap the code in the running game.
+           Site back first (one qword store), let the script threads leave the old code, then the new code and a clean
+           state (the layout may differ: saved looks are lost), then the hook again below. Not while a look streams:
+           the game holds callbacks into the old code then. */
+        uint32_t pend = 1, magic0 = 0; uint64_t cont = 0; uint32_t call = 0;
+        if (phys_rw(g_base + NPC_S + 0x30, &pend, 4, 0) || pend) return;           /* try again next second */
+        if (phys_rw(g_base + NPC_S + 8, &cont, 8, 0) || phys_rw(g_base + NPC_S + 0x10, &call, 4, 0) || cont <= g_base) return;
+        uint8_t b[5] = { call ? 0xE8 : 0xE9 }; int32_t r0 = (int32_t)(cont - g_base - (NPC_SITE + 5)); memcpy(b + 1, &r0, 4);
+        if (npc_site_write(b)) { lg("NPC no clothing: update: site write FAILED"); return; }
+        usleep(300000);
+        phys_rw(g_base + NPC_S, &magic0, 4, 1);
+        static uint8_t zero[0x1000];
+        for (uint32_t o = 0; o < 0x8000; o += sizeof zero) phys_rw(g_base + NPC_S + o, zero, sizeof zero, 1);
+        if (apply_group(g_base, &GROUPS[gi])) { lg("NPC no clothing: update: code write FAILED (site is back, mod off)"); g_npc_hook = -1; return; }
+        lg("NPC no clothing: code from another build replaced in the running game (site was %s %llx)", call ? "call" : "chain to", (unsigned long long)(cont - g_base));
+        phys_rw(g_base + NPC_SITE, site, 5, 0);
+        memcpy(&rel, site + 1, 4);
+        tgt = (uint32_t)(NPC_SITE + 5 + (int64_t)rel);
+        ours = 0;
+    }
     if (ours) {
         if (!g_npc_hook) {
             g_npc_hook = 1; phys_rw(g_base + NPC_S + 0x58, &g_npc_ev, 4, 0);
@@ -2968,6 +2990,19 @@ static pid_t wait_game(void) {
 }
 
 /* patch the game that just started (or was already running); returns its eboot base, 0 = not reachable */
+/* group_state, but a group that shares the NPC site (No clothing) and finds it chained by NPC no clothing (payload sent
+   again while the game runs) is judged on its other lines: its own jump is still reached through npc_entry */
+static int group_state_npc(uint64_t base, const struct pgroup *g) {
+    uint8_t site[5]; int32_t rel; int at = -1;
+    for (int i = 0; i < g->n; i++) if (g->l[i].rva == NPC_SITE) at = i;
+    if (at < 0 || g->n > 16 || phys_rw(base + NPC_SITE, site, 5, 0)) return group_state(base, g);
+    memcpy(&rel, site + 1, 4);
+    if (site[0] != 0xE9 || (uint32_t)(NPC_SITE + 5 + (int64_t)rel) != NPC_ENTRY) return group_state(base, g);
+    struct pline rest[16]; int k = 0;
+    for (int i = 0; i < g->n; i++) if (i != at) rest[k++] = g->l[i];
+    struct pgroup r = { g->name, g->def, k, rest };
+    return group_state(base, &r);
+}
 static uint64_t patch_game(pid_t pid, int n) {
     uint64_t base = 0;
     for (int i = 0; i < 4000 && !(base = eboot_base(pid)); i++) usleep(5000);
@@ -2986,7 +3021,7 @@ static uint64_t patch_game(pid_t pid, int n) {
         for (int i = 0; i < n; i++) {
             struct pgroup lt;
             if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue;
-            st[i] = group_state(base, lang_group(&GROUPS[i], &lt));
+            st[i] = group_state_npc(base, lang_group(&GROUPS[i], &lt));
             if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0;
         }
         if (ready) break;
@@ -3003,7 +3038,7 @@ static uint64_t patch_game(pid_t pid, int n) {
         }
         if (in_own(g)) { lg("%s: later, once the game has started (own memory block)", g->name); later++; continue; }
         if (GROUPS[i].l == g_names && base != 0x400000) { lg("%s: SKIPPED (eboot base is not 0x400000)", g->name); skipped++; continue; }
-        if (st[i] == S_ORIG) st[i] = group_state(base, g);   /* re-check: an earlier patch may share these bytes */
+        if (st[i] == S_ORIG) st[i] = group_state_npc(base, g);   /* re-check: an earlier patch may share these bytes */
         if (st[i] == S_DONE) { lg("%s: already in place", g->name); already++; continue; }
         if (st[i] != S_ORIG) { lg("%s: SKIPPED (bytes are not 01.002.001 originals, state %d)", g->name, st[i]); skipped++; continue; }
         if (apply_group(base, g)) { skipped++; continue; }
