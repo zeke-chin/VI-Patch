@@ -8,7 +8,7 @@ ICON ?= icon/custom-icon-flat.rgba
 # make private  -> vi-patch-private.elf (only for maintainers who have patches_private.h; skipped otherwise)
 all: ri_icon.h
 	python3 fnv.py --header vi_radio_elf.h radiocustom_elf.h
-	$(CC) $(CFLAGS) -o vi-patch.elf vipatch.c
+	$(CC) $(CFLAGS) -o vi-patch.elf vipatch.c -lSceSystemService
 
 ri_icon.h: $(ICON)
 	python3 mk_icon_h.py $(ICON) ri_icon.h
@@ -19,7 +19,7 @@ radio:
 	python3 fnv.py --header vi_radio_elf.h radiocustom_elf.h
 
 private: ri_icon.h
-	@if [ -f patches_private.h ]; then $(CC) $(CFLAGS) -DPRIVATE -o vi-patch-private.elf vipatch.c; \
+	@if [ -f patches_private.h ]; then $(CC) $(CFLAGS) -DPRIVATE -o vi-patch-private.elf vipatch.c -lSceSystemService; \
 	 else echo "patches_private.h not found: private build skipped (maintainers only)"; fi
 
 clean:
