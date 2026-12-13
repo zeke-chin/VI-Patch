@@ -455,6 +455,7 @@ static const struct pline gCRG[] = {
   {0xe802200, 40, "00000000000000000000000000000000000000000000000000000000000000000000000000000000", "488b44d7404c8d1df43dfcff4c39d8740c488b9068030000e95a1f64f2ff052d4dfcffe96f1f64f2"},
   {0xe4416b, 12, "488b44d740488b9068030000", "e990e09b0d90909090909090"},
 };
+#include "npc_cave.h"   /* fork only: NPC no clothing (npcstrip/), own block, payload only */
 static const struct pgroup GROUPS[] = {
   {"60 FPS", 1, 5, g0},
   {"40 FPS", 0, 7, g40},
@@ -489,4 +490,5 @@ static const struct pgroup GROUPS[] = {
   {"Ultrawide 21:9", 0, 3, gW21},
   {"Ultrawide 32:9", 0, 3, gW32},
   {"FOV", 1, 6, gV},
+  {"NPC no clothing", 1, NPC_LINES, gNPC},
 };

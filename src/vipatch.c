@@ -166,6 +166,7 @@ static void load_config(int n) {
                        "# Use 60 FPS OR 40 FPS, not both.\n"
                        "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
                        "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
+                       "# NPC no clothing: R3 + D-pad Up near a person: clothes off, again: back on (own memory block).\n"
                        "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
@@ -2802,6 +2803,115 @@ static void fov_tick(void) {
 /* game running: follow fov.txt until the game closes. The view cave is checked every 5 s; values are
    written only while the FOV group bytes are exactly ours (our group, or the XML FOV / Ultrawide v0.4 entries).
    Any other content there (e.g. the v1 slider test cave) = nothing is written. */
+/* ---- fork only: NPC no clothing (npcstrip/npc.c, code in the own block = group gNPC, applied by own_tick).
+   Once the code is there, the script native site 0x6C7C1FB (also the "No clothing" site) is pointed at npc_entry;
+   npc_entry runs the mod and then goes where the site went before: the original `call 0x1050`, or the No clothing
+   cave (chained). The 5 site bytes sit in one aligned qword (0x6C7C1F8..0x6C7C1FF): written as one 8-byte store.
+   Events (NS.ev ring) come back as notifications. Nothing goes to klog in a loop: one log line per event. */
+#define NPC_SITE   0x6C7C1FBu
+#define NPC_QW     0x6C7C1F8u
+#define NPC_S      0xE806000u
+#define NPC_LOCKFN 0x1050u
+static int g_npc_hook, g_npc_warned;
+static uint32_t g_npc_ev;
+static uint64_t g_npc_tsc;
+static int npc_gi(void) {
+    static int gi = -2;
+    if (gi == -2) { gi = -1; for (int i = 0; i < (int)(sizeof GROUPS / sizeof GROUPS[0]); i++) if (!strcmp(GROUPS[i].name, "NPC no clothing")) gi = i; }
+    return gi;
+}
+static uint64_t npc_tsc_ms(void) {                    /* rdtsc ticks per ms (the TSC is the same for every process) */
+    if (!g_npc_tsc) {
+        uint64_t a = __builtin_ia32_rdtsc(); int64_t t = now_ms();
+        usleep(50000);
+        uint64_t b = __builtin_ia32_rdtsc(); int64_t d = now_ms() - t;
+        if (d > 0) g_npc_tsc = (b - a) / (uint64_t)d;
+        lg("NPC no clothing: TSC %llu ticks/ms", (unsigned long long)g_npc_tsc);
+    }
+    return g_npc_tsc;
+}
+static void npc_events(void) {
+    uint32_t seq;
+    if (!g_npc_hook || phys_rw(g_base + NPC_S + 0x58, &seq, 4, 0)) return;
+    if (seq < g_npc_ev || seq - g_npc_ev > 16) g_npc_ev = seq;   /* lost track: skip */
+    while (g_npc_ev < seq) {
+        uint32_t e[4];
+        if (phys_rw(g_base + NPC_S + 0x60 + (g_npc_ev % 16) * 16, e, 16, 0)) return;
+        g_npc_ev++;
+        if (e[0] != g_npc_ev) continue;
+        static const char *const what[] = { "?", "undress", "dress" };
+        const char *w = what[e[2] < 3 ? e[2] : 0];
+        switch (e[1]) {
+        case 1: lg("NPC no clothing: undress ped %08x (%u pieces kept)", e[2], e[3]); break;
+        case 2: lg("NPC no clothing: dress ped %08x again (%u pieces)", e[2], e[3]); break;
+        case 3: notify("附近 20 米内没有人"); break;
+        case 4: lg("NPC no clothing: %s: no free outfit slot", w); notify("NPC 换装失败：没有空闲槽位"); break;
+        case 5: lg("NPC no clothing: %s: capture failed (%u)", w, e[3]); notify("NPC 换装失败：读不到这个人的外观"); break;
+        case 6: lg("NPC no clothing: %s: finalize failed (%u pieces added)", w, e[3]); notify("NPC 换装失败"); break;
+        case 7: lg("NPC no clothing: %s applied -> %u", w, e[3]);
+                if (e[3]) notify(e[2] == 2 ? "NPC 衣服已穿回" : "NPC 衣服已脱下"); else notify("NPC 换装没有生效"); break;
+        case 8: lg("NPC no clothing: %s timed out (slot ready %u)", w, e[3]); notify("NPC 换装超时"); break;
+        case 9: lg("NPC no clothing: %s: the ped is gone", w); break;
+        case 10: lg("NPC no clothing: combo while a look is loading: ignored"); break;
+        default: lg("NPC no clothing: event %u (%u, %u)", e[1], e[2], e[3]);
+        }
+    }
+}
+static int npc_site_write(const uint8_t five[5]) {    /* one aligned 8-byte store, read back */
+    uint8_t q[8], chk[8];
+    if (phys_rw(g_base + NPC_QW, q, 8, 0)) return -1;
+    memcpy(q + 3, five, 5);
+    if (phys_rw(g_base + NPC_QW, q, 8, 1) || phys_rw(g_base + NPC_QW, chk, 8, 0) || memcmp(q, chk, 8)) return -1;
+    return 0;
+}
+static void npc_tick_payload(void) {
+    int gi = npc_gi();
+    if (gi < 0 || !g_game || !g_own) return;
+    uint8_t site[5]; int32_t rel;
+    if (phys_rw(g_base + NPC_SITE, site, 5, 0)) return;
+    memcpy(&rel, site + 1, 4);
+    uint32_t tgt = (uint32_t)(NPC_SITE + 5 + (int64_t)rel);
+    int ours = site[0] == 0xE9 && tgt == NPC_ENTRY;
+    if (!g_on[gi]) {                                    /* off in vipatch.txt but still hooked (payload sent again) */
+        if (ours && !g_npc_hook) {
+            uint64_t cont = 0; uint32_t call = 0;
+            if (!phys_rw(g_base + NPC_S + 8, &cont, 8, 0) && !phys_rw(g_base + NPC_S + 0x10, &call, 4, 0) && cont > g_base) {
+                uint8_t b[5] = { call ? 0xE8 : 0xE9 }; int32_t r = (int32_t)(cont - g_base - (NPC_SITE + 5)); memcpy(b + 1, &r, 4);
+                lg("NPC no clothing: off: site back to %02x -> %llx (%d)", b[0], (unsigned long long)(cont - g_base), npc_site_write(b));
+            }
+            g_npc_hook = -1;
+        }
+        return;
+    }
+    if (ours) {
+        if (!g_npc_hook) {
+            g_npc_hook = 1; phys_rw(g_base + NPC_S + 0x58, &g_npc_ev, 4, 0);
+            uint32_t on = 1; phys_rw(g_base + NPC_S + 4, &on, 4, 1);
+            lg("NPC no clothing: hook already in place (payload sent again)");
+        }
+        npc_events();
+        return;
+    }
+    if (g_npc_hook > 0) { g_npc_hook = 0; lg("NPC no clothing: the site was changed by someone else (%02x -> %x)", site[0], tgt); }
+    if (group_state(g_base, &GROUPS[gi]) != S_DONE) return;   /* the code is not in the own block (yet) */
+    uint32_t call;
+    if (site[0] == 0xE8 && tgt == NPC_LOCKFN) call = 1;                         /* the game's own call */
+    else if (site[0] == 0xE9 && tgt >= 0x8F69000u && tgt < 0x8F6C000u) call = 0;   /* a VI-Patch cave (No clothing): chain */
+    else {
+        if (!g_npc_warned) { g_npc_warned = 1; lg("NPC no clothing: site %x is %02x -> %x (not the game's, not a VI-Patch cave): not hooked", NPC_SITE, site[0], tgt); notify("NPC no clothing: 钩子位置被其他插件占用，未启用"); }
+        return;
+    }
+    struct { uint32_t magic, on; uint64_t cont; uint32_t cont_call, busy; uint64_t ret, tsc; } st =
+        { 0, 1, g_base + tgt, call, 0, g_base + NPC_SITE + 5, npc_tsc_ms() };
+    uint32_t magic = 0x5343504Eu;
+    if (phys_rw(g_base + NPC_S, &st, sizeof st, 1) || phys_rw(g_base + NPC_S, &magic, 4, 1)) { lg("NPC no clothing: state write failed"); return; }
+    uint8_t j[5] = { 0xE9 }; int32_t r = (int32_t)(NPC_ENTRY - (NPC_SITE + 5)); memcpy(j + 1, &r, 4);
+    if (npc_site_write(j)) { lg("NPC no clothing: site write FAILED"); return; }
+    g_npc_hook = 1; phys_rw(g_base + NPC_S + 0x58, &g_npc_ev, 4, 0);
+    lg("NPC no clothing: on (site %x -> %x, then %s %x). R3 + D-pad Up near a person", NPC_SITE, NPC_ENTRY, call ? "call" : "chain to", tgt);
+    notify("NPC 脱衣已启用：靠近一个人按 R3 + 十字键↑");
+}
+
 static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int64_t cave_at = 0;
     g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; g_own_last = 0xffffffffu; memset(g_tog_last, 0xff, sizeof g_tog_last); g_uw_last = -1; g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_pad_state = 0; g_hz_arms = 0; g_rows_reset = 0; g_wx_last = 0; g_td_last = 0; g_sn_last = 0; g_fc_init = 0; g_gy_init = 0;
@@ -2809,6 +2919,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_entry = -1; g_ri_blank = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     lv_reset(); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
     cf_reset();
+    g_npc_hook = 0; g_npc_warned = 0; g_npc_ev = 0;
     for (;;) {
         int64_t t0 = now_ms();
         if (find_gta() != g_pid) break;
@@ -2819,6 +2930,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
             g_cave = c;
         }
         own_tick();
+        npc_tick_payload();
         fov_tick();
         int alive = 1;
         int64_t fast_at = now_ms() + 250, cf_at = 0;
@@ -2828,6 +2940,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
             rc_pad();
             if (g_game && g_rc_state == 2 && g_ri == 1) ri_label();   /* new song text within 50 ms (was 250 ms) */
             lv_tick();
+            npc_events();
             if (now_ms() >= cf_at) { cf_at = now_ms() + 100; cf_tick(); }
             if (now_ms() >= fast_at) { fast_at = now_ms() + 250; rc_fast(); }
         }
