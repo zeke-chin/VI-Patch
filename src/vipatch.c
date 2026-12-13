@@ -166,7 +166,7 @@ static void load_config(int n) {
                        "# Use 60 FPS OR 40 FPS, not both.\n"
                        "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
                        "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
-                       "# NPC no clothing: R3 + D-pad Up near a person: clothes off, again: back on (own memory block).\n"
+                       "# NPC no clothing: R3 + D-pad Up near a person: clothes off, again: back on. L3 + D-pad Up: everyone within 30 m.\n"
                        "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
@@ -2839,20 +2839,25 @@ static void npc_events(void) {
         if (phys_rw(g_base + NPC_S + 0x60 + (g_npc_ev % 16) * 16, e, 16, 0)) return;
         g_npc_ev++;
         if (e[0] != g_npc_ev) continue;
-        static const char *const what[] = { "?", "undress", "dress" };
-        const char *w = what[e[2] < 3 ? e[2] : 0];
+        static const char *const what[] = { "?", "undress", "dress", "undress (everyone)", "dress (everyone)" };
+        const char *w = what[e[2] < 5 ? e[2] : 0];
+        int quiet = e[2] >= 3;                        /* everyone: one notification at the end, not one per person */
         switch (e[1]) {
         case 1: lg("NPC no clothing: undress ped %08x (%u pieces kept)", e[2], e[3]); break;
         case 2: lg("NPC no clothing: dress ped %08x again (%u pieces)", e[2], e[3]); break;
-        case 3: notify("附近 20 米内没有人"); break;
-        case 4: lg("NPC no clothing: %s: no free outfit slot", w); notify("NPC 换装失败：没有空闲槽位"); break;
-        case 5: lg("NPC no clothing: %s: capture failed (%u)", w, e[3]); notify("NPC 换装失败：读不到这个人的外观"); break;
-        case 6: lg("NPC no clothing: %s: finalize failed (%u pieces added)", w, e[3]); notify("NPC 换装失败"); break;
+        case 3: notify(e[2] == 3 ? "附近 30 米内没有人" : "附近 20 米内没有人"); break;
+        case 4: lg("NPC no clothing: %s: no free outfit slot", w); if (!quiet) notify("NPC 换装失败：没有空闲槽位"); break;
+        case 5: lg("NPC no clothing: %s: capture failed (%u)", w, e[3]); if (!quiet) notify("NPC 换装失败：读不到这个人的外观"); break;
+        case 6: lg("NPC no clothing: %s: finalize failed (%u pieces added)", w, e[3]); if (!quiet) notify("NPC 换装失败"); break;
         case 7: lg("NPC no clothing: %s applied -> %u", w, e[3]);
-                if (e[3]) notify(e[2] == 2 ? "NPC 衣服已穿回" : "NPC 衣服已脱下"); else notify("NPC 换装没有生效"); break;
-        case 8: lg("NPC no clothing: %s timed out (slot ready %u)", w, e[3]); notify("NPC 换装超时"); break;
+                if (!quiet) { if (e[3]) notify(e[2] == 2 ? "NPC 衣服已穿回" : "NPC 衣服已脱下"); else notify("NPC 换装没有生效"); } break;
+        case 8: lg("NPC no clothing: %s timed out (slot ready %u)", w, e[3]); if (!quiet) notify("NPC 换装超时"); break;
         case 9: lg("NPC no clothing: %s: the ped is gone", w); break;
         case 10: lg("NPC no clothing: combo while a look is loading: ignored"); break;
+        case 11: lg("NPC no clothing: %s: %u people queued", what[e[2] < 5 ? e[2] : 0], e[3]);
+                 notify(e[2] == 4 ? "正在给 %u 个人穿回衣服…" : "正在脱附近 %u 个人的衣服…", e[3]); break;
+        case 12: lg("NPC no clothing: %s done, %u applied", what[e[2] < 5 ? e[2] : 0], e[3]);
+                 notify(e[2] == 4 ? "已给 %u 个人穿回衣服" : "已脱下 %u 个人的衣服", e[3]); break;
         default: lg("NPC no clothing: event %u (%u, %u)", e[1], e[2], e[3]);
         }
     }
@@ -2887,7 +2892,8 @@ static void npc_tick_payload(void) {
         if (!g_npc_hook) {
             g_npc_hook = 1; phys_rw(g_base + NPC_S + 0x58, &g_npc_ev, 4, 0);
             uint32_t on = 1; phys_rw(g_base + NPC_S + 4, &on, 4, 1);
-            lg("NPC no clothing: hook already in place (payload sent again)");
+            lg("NPC no clothing: hook already in place (payload sent again)%s",
+               group_state(g_base, &GROUPS[gi]) == S_DONE ? "" : ", but its code is from another build: restart the game");
         }
         npc_events();
         return;
@@ -2909,7 +2915,7 @@ static void npc_tick_payload(void) {
     if (npc_site_write(j)) { lg("NPC no clothing: site write FAILED"); return; }
     g_npc_hook = 1; phys_rw(g_base + NPC_S + 0x58, &g_npc_ev, 4, 0);
     lg("NPC no clothing: on (site %x -> %x, then %s %x). R3 + D-pad Up near a person", NPC_SITE, NPC_ENTRY, call ? "call" : "chain to", tgt);
-    notify("NPC 脱衣已启用：靠近一个人按 R3 + 十字键↑");
+    notify("NPC 脱衣已启用：R3+↑ 最近一人，L3+↑ 附近所有人");
 }
 
 static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {

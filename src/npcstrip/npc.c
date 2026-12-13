@@ -1,7 +1,9 @@
 /* VI-Patch NPC no clothing (fork-only mod, not for upstream). Runs in the game, in the payload's own memory block.
  *
  * R3 + D-pad Up: the person nearest to the player (pool 3, within NS_RANGE m) loses its clothes; the same combo near
- * a person we undressed puts its clothes back (the pieces it wore are kept in NS.looks, 8 people at most).
+ * a person we undressed puts its clothes back (the pieces it wore are kept in NS.looks, NS_LOOKS people at most).
+ * L3 + D-pad Up: everyone within NS_RANGE_ALL m (the NS_Q nearest), nearest first, one after the other (one look
+ * streams at a time); again: everyone we undressed gets dressed again, nearest first. People whose clothes could not be read are left alone.
  *
  * Entry: the payload points site 0x6C7C1FB (`lea rdi, script lock` / `call 0x1050` in the script native at
  * 0x6C7C1D0, the player's coords, called by the scripts every frame; the same site as "No clothing") at npc_entry.
@@ -25,7 +27,9 @@ struct Look { u32 handle, state, n, _p; struct Piece p[64]; };   /* state 1 = un
 
 #define NS_MAGIC 0x5343504Eu                          /* "NPCS": the payload wrote the fields below */
 #define NS_EVN   16
-struct NS {                                           /* NS_S (own block), 0x2000 B reserved */
+#define NS_LOOKS 32
+#define NS_Q     32
+struct NS {                                           /* NS_S (own block), 0x8000 B reserved */
     u32 magic;      /* +00 payload */
     u32 on;         /* +04 payload: 1 = combo active */
     u64 cont;       /* +08 payload: where the site went before (absolute) */
@@ -46,11 +50,20 @@ struct NS {                                           /* NS_S (own block), 0x200
     u32 evseq;      /* +58 events written */
     u32 nextlook;   /* +5C */
     u32 ev[NS_EVN][4];   /* +60 {seq, code, a, b} */
-    struct Look looks[8];/* +160 */
+    u32 prev_all;        /* +160 L3 combo held last time */
+    u32 qmode;           /* +164 0 = no queue, 3 = undress everyone, 4 = dress everyone */
+    u32 qn, qi, qok;     /* +168 queue length, next, applied */
+    u32 q[NS_Q];         /* +174 ped handles */
+    u32 _pad;
+    struct Look looks[NS_LOOKS];   /* +1F8 */
 };
-enum { EV_UNDRESS = 1, EV_DRESS, EV_NOPED, EV_NOSLOT, EV_CAPFAIL, EV_FINFAIL, EV_APPLIED, EV_TIMEOUT, EV_GONE, EV_BUSY };
+/* what (prepare / events): 1 = undress one, 2 = dress one, 3 = undress (everyone), 4 = dress (everyone) */
+enum { EV_UNDRESS = 1, EV_DRESS, EV_NOPED, EV_NOSLOT, EV_CAPFAIL, EV_FINFAIL, EV_APPLIED, EV_TIMEOUT, EV_GONE, EV_BUSY,
+       EV_ALLSTART, EV_ALLDONE };
 
 extern struct NS NS_S H;
+_Static_assert(__builtin_offsetof(struct NS, evseq) == 0x58 && __builtin_offsetof(struct NS, ev) == 0x60, "payload reads these");
+_Static_assert(sizeof(struct NS) <= 0x8000, "NS_S reservation");
 extern u8 G_PAD0[] H;                                 /* pad 0, held bits u32 +0x30 (R3 0x400, Up 0x1000) */
 extern u8 G_SCRIPTLOCK[] H, G_OUTFITLOCK[] H, G_OUTFITSLOTS[] H;
 extern u32 G_OUTFITINVALID H;
@@ -75,8 +88,10 @@ extern u8 *G_PIECEFIND(u64, u32) H;
 extern u32 G_DEFAULTVAR(u32) H;
 extern u8 G_FCOPY4[] H, G_FNOP[] H;
 
-#define COMBO    0x1400u                              /* R3 + D-pad Up */
-#define NS_RANGE 20.0f                                /* metres */
+#define COMBO     0x1400u                             /* R3 + D-pad Up */
+#define COMBO_ALL 0x1200u                             /* L3 + D-pad Up */
+#define NS_RANGE     20.0f                            /* metres */
+#define NS_RANGE_ALL 30.0f
 
 static inline u64 rdtsc(void) { u32 lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi)); return ((u64)hi << 32) | lo; }
 static u64 ms_since(u64 t0) { u64 k = NS_S.tsc_ms ? NS_S.tsc_ms : 1600000; return (rdtsc() - t0) / k; }
@@ -227,27 +242,100 @@ static void step(void) {
     if (applied) { u8 *pc = G_COMP32(s->target); if (pc) G_APPPOST(pc); }
     G_UNLOCK(G_SCRIPTLOCK);
     G_RELEASE(h);
+    if (applied && s->what >= 3) s->qok++;
     ev(EV_APPLIED, s->what, applied);
 }
 
-static void act(void) {
+static struct Look *look_of(u32 th) {
+    for (int i = 0; i < NS_LOOKS; i++) if (NS_S.looks[i].handle == th) return &NS_S.looks[i];
+    return 0;
+}
+static struct Look *look_new(void) {                 /* a free entry (or a person who is gone), else the oldest */
     struct NS *s = &NS_S;
+    for (int i = 0; i < NS_LOOKS; i++) { struct Look *L = &s->looks[i]; if (!L->handle || L->state != 1 || !ped_by_handle(L->handle)) return L; }
+    return &s->looks[s->nextlook++ % NS_LOOKS];
+}
+/* undress (what 1 / 3) or dress (2 / 4) one person; 0 = its look is streaming now */
+static int undress(u8 *t, u32 what) {
+    u32 th = *(u32 *)(t + 0x9C);
+    struct Look *L = look_of(th);
+    if (L && L->state == 1) return -1;               /* already undressed by us */
+    if (!L) L = look_new();
+    int n = capture_look(t, L);
+    L->handle = th; L->n = n > 0 ? (u32)n : 0; L->state = 0;
+    if (what == 3 && n <= 0) { L->handle = 0; return -1; }   /* everyone: only people we can dress again */
+    if (prepare(t, 0, what)) return -1;
+    L->state = 1; ev(EV_UNDRESS, th, L->n);
+    return 0;
+}
+static int dress(u8 *t, struct Look *L, u32 what) {
+    u32 th = *(u32 *)(t + 0x9C);
+    if (!L->n) { L->state = 0; ev(EV_CAPFAIL, what, 0); return -1; }   /* its pieces were not readable */
+    if (prepare(t, L, what)) return -1;
+    L->state = 0; ev(EV_DRESS, th, L->n);
+    return 0;
+}
+static void act(void) {
     u8 *me = G_PLAYERPED;
     if (!me) return;
     u8 *t = nearest_ped(me);
     if (!t) { ev(EV_NOPED, 0, 0); return; }
-    u32 th = *(u32 *)(t + 0x9C);
-    struct Look *L = 0;
-    for (int i = 0; i < 8; i++) if (s->looks[i].handle == th) L = &s->looks[i];
-    if (L && L->state == 1) {                        /* ours, undressed: clothes back on */
-        if (!L->n) { L->state = 0; ev(EV_CAPFAIL, 2, 0); return; }   /* its pieces were not readable: nothing to put back */
-        if (!prepare(t, L, 2)) { L->state = 0; ev(EV_DRESS, th, L->n); }
+    struct Look *L = look_of(*(u32 *)(t + 0x9C));
+    if (L && L->state == 1) dress(t, L, 2); else undress(t, 1);
+}
+/* put ped handle th at distance d into the queue, nearest first; when full, the farthest one drops out */
+static void q_add(float *qd, u32 th, float d) {
+    struct NS *s = &NS_S;
+    u32 n = s->qn;
+    if (n == NS_Q) { if (d >= qd[n - 1]) return; n--; }
+    u32 k = n;
+    while (k && qd[k - 1] > d) { qd[k] = qd[k - 1]; s->q[k] = s->q[k - 1]; k--; }
+    qd[k] = d; s->q[k] = th; s->qn = n + 1;
+}
+static float dist2(const float *a, u8 *e) {
+    float b[3]; pos(e, b);
+    float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    return dx * dx + dy * dy + dz * dz;
+}
+/* L3 + Up: queue everyone we undressed (dress them), or else everyone in range (undress them); nearest first */
+static void act_all(void) {
+    struct NS *s = &NS_S;
+    u8 *me = G_PLAYERPED;
+    if (!me) return;
+    float a[3], qd[NS_Q];
+    pos(me, a);
+    s->qn = s->qi = s->qok = 0;
+    for (int i = 0; i < NS_LOOKS; i++) {
+        struct Look *L = &s->looks[i];
+        u8 *e = L->handle && L->state == 1 ? ped_by_handle(L->handle) : 0;
+        if (e) q_add(qd, L->handle, dist2(a, e));
+    }
+    if (s->qn) { s->qmode = 4; ev(EV_ALLSTART, 4, s->qn); return; }
+    u8 *pool = G_POOLS[3];
+    if (!pool) return;
+    u32 cap = *(u32 *)(pool + 0xC);
+    for (u32 i = 0; i < cap && i < 0x20000; i++) {
+        u8 *e = pool_obj(3, i);
+        if (!e || e == me) continue;
+        float d = dist2(a, e);
+        if (d < NS_RANGE_ALL * NS_RANGE_ALL) q_add(qd, *(u32 *)(e + 0x9C), d);
+    }
+    if (!s->qn) { ev(EV_NOPED, 3, 0); return; }
+    s->qmode = 3; ev(EV_ALLSTART, 3, s->qn);
+}
+/* next person of the queue: one person per call (so a run of failures cannot flood the 16-event ring) */
+static void queue_step(void) {
+    struct NS *s = &NS_S;
+    if (s->qi < s->qn) {
+        u32 th = s->q[s->qi++];
+        u8 *t = ped_by_handle(th);
+        if (!t) return;
+        if (s->qmode == 4) { struct Look *L = look_of(th); if (L && L->state == 1) dress(t, L, 4); }
+        else undress(t, 3);
         return;
     }
-    if (!L) { L = &s->looks[s->nextlook % 8]; s->nextlook++; }
-    int n = capture_look(t, L);
-    L->handle = th; L->n = n > 0 ? (u32)n : 0; L->state = 0;
-    if (!prepare(t, 0, 1)) { L->state = 1; ev(EV_UNDRESS, th, L->n); }
+    ev(EV_ALLDONE, s->qmode, s->qok);
+    s->qmode = 0; s->qn = s->qi = 0;
 }
 
 H void npc_tick(void) {
@@ -255,10 +343,13 @@ H void npc_tick(void) {
     if (s->magic != NS_MAGIC) return;
     if (__atomic_exchange_n(&s->busy, 1, __ATOMIC_ACQUIRE)) return;   /* one script thread at a time */
     s->calls++;
-    u32 combo = (*(volatile u32 *)(G_PAD0 + 0x30) & COMBO) == COMBO;
-    int edge = combo && !s->prev;
-    s->prev = combo;
-    if (s->pending) { step(); if (edge) ev(EV_BUSY, 0, 0); }
+    u32 held = *(volatile u32 *)(G_PAD0 + 0x30);
+    u32 combo = (held & COMBO) == COMBO, all = (held & COMBO_ALL) == COMBO_ALL;
+    int edge = combo && !s->prev, edge_all = all && !s->prev_all;
+    s->prev = combo; s->prev_all = all;
+    if (s->pending) { step(); if (edge || edge_all) ev(EV_BUSY, 0, 0); }
+    else if (s->qmode) { if (edge || edge_all) ev(EV_BUSY, 0, 0); else queue_step(); }
+    else if (edge_all && s->on) act_all();
     else if (edge && s->on) act();
     __atomic_store_n(&s->busy, 0, __ATOMIC_RELEASE);
 }

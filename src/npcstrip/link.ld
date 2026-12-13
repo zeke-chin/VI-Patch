@@ -1,7 +1,7 @@
 /* NPC no clothing: linked at its RVA in the payload's own memory block (src/caves.map zone "own"), like gyro/ */
 ENTRY(npc_entry)
 
-NS_S            = 0xE806000;   /* struct NS, 0x2000 B (npc.c) */
+NS_S            = 0xE806000;   /* struct NS, 0x8000 B (npc.c) */
 G_PAD0          = 0xE063630;   /* pad 0 (vipatch.c PAD0_HELD - 0x30) */
 G_SCRIPTLOCK    = 0xE6B6F10;
 G_OUTFITLOCK    = 0xB0F8B50;
