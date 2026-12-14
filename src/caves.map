@@ -33,7 +33,7 @@ text   | 0x8F6A220 | 0x8F6A26C   | Ultrawide 32:9         | uw       |
 text   | 0x8F6A270 | 0x8F6A39E   | FOV                    |          | asm/fov.asm (hook 0x8F6A2C1)
 text   | 0x8F6A39E | 0x8F6A3F6   | No clothing            |          |
 text   | 0x8F6A400 | 0x8F6A5FA   | Weather fix            |          |
-text   | 0x8F6A600 | 0x8F6A940   | Gyro aim               |          | XML build (gyro/xml .text, 820 B used); the payload gyro is in "own"
+text   | 0x8F6A600 | 0x8F6A940   | Gyro aim               |          | XML build (gyro/xml .text, 826 B used); the payload gyro is in "own"
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 25%      | dism     | asm/gore_dm_xml.asm (IMM 0.25), XML only
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 50%      | dism     | asm/gore_dm_xml.asm (IMM 0.5), XML only
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 100%     | dism     | asm/gore_dm_xml.asm (IMM 1.0), XML only
@@ -84,7 +84,7 @@ bss    | 0xE7C6F80 | 0xE7C6F88   | LPZ Framegen           | ext      | state (si
 bss    | 0xE7C7000 | 0xE7C7008   | LPZ Framegen           | ext      | state (size not known: 8 B shown)
 bss    | 0xE7C7F00 | 0xE7C7F08   | GTA VI TR              | ext      | state slot (issue #133)
 #
-own    | 0xE800000 | 0xE800600   | Gyro aim               |          | gyro/link.ld .text (stub + gyro), 1375 B used
+own    | 0xE800000 | 0xE800600   | Gyro aim               |          | gyro/link.ld .text (stub + gyro), 1377 B used
 own    | 0xE800600 | 0xE800800   | Gyro aim               |          | gyro/link.ld .text2, 450 B used
 own    | 0xE800800 | 0xE800900   | Gyro aim               |          | constants (gyro/link.ld .rodata), 120 B used
 own    | 0xE800900 | 0xE800A00   | Gyro aim               |          | settings / state (gyro.c struct S, GY_S)

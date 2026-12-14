@@ -1102,7 +1102,7 @@ static void fc_tick(void) {
 #define GY_RO    0xE800800u     /* gyro constants (own memory block) */
 /* Gyro aim v7 (GYRO-AIM.md): the cave turns the active game camera directly (method: Gyro4All by gfgerard, MIT).
    Settings in the cave's state S (runs/gyroaim/gyro.c struct S): +0x20 mode, sens_yaw, sens_pitch, dz, smooth,
-   +0x4C local (0 = player space), +0xC0 tpoff, fpoff. Written every second (the game clears this bss once after start).
+   +0x4C local (0 = player space), +0xBC tpoff, fpoff. Written every second (the game clears this bss once after start).
    VI-PATCH > Camera rows: Gyro Aim (on/off = the "Gyro aim" group, tog_tick), Third Person, First Person,
    Sensitivity X (yaw, row 14) and Sensitivity Y (pitch, row 18), 1-30, 10 = 1.0 (saved in gyrorows.txt; PR #151 by
    FranLMSP, rows placed for 2.0). gyro.txt = invert_x / invert_y and the advanced values. */
@@ -1120,7 +1120,7 @@ static void gy_write_default(void) {
                "# pitch = extra factor for up/down on top of the Y row (1 = same as left/right).\n"
                "# invert_x = 1: left/right the other way. invert_y = 1: up/down the other way (only until the Invert rows are switched).\n"
                "# deadzone = rad/s ignored (stops drift, 0.01). smoothing = rad/s below which small shakes are averaged (0 = off, try 0.05).\n"
-               "# mode = 1 while L2 is held, 2 always on foot.\n"
+               "# mode = 1 while aiming with L2, 2 always on foot.\n"
                "sensitivity=1.0\npitch=1.0\ninvert_x=0\ninvert_y=0\ndeadzone=0.01\nsmoothing=0\nmode=1\n");
     fclose(f);
 }
@@ -1228,11 +1228,11 @@ static void gy_tick(void) {
     struct gyset w = { (uint32_t)g_gy_mode, ix ? -syaw : syaw, iy ? -spitch : spitch, g_gy_dz, g_gy_sm };
     uint32_t local = 0, off[2] = { rows ? !g_gyr[0] : 0u, rows ? !g_gyr[1] : 0u };
     struct gyset cur; uint32_t coff[2];
-    if (phys_rw(g_base + GY_S + 0x20, &cur, sizeof cur, 0) || phys_rw(g_base + GY_S + 0xC0, coff, 8, 0)) return;
+    if (phys_rw(g_base + GY_S + 0x20, &cur, sizeof cur, 0) || phys_rw(g_base + GY_S + 0xBC, coff, 8, 0)) return;
     if (memcmp(&cur, &w, sizeof w) || memcmp(coff, off, 8)) {   /* first time, a row change, or the game cleared it */
         phys_rw(g_base + GY_S + 0x20, &w, sizeof w, 1);
         phys_rw(g_base + GY_S + 0x4C, &local, 4, 1);
-        phys_rw(g_base + GY_S + 0xC0, off, 8, 1);
+        phys_rw(g_base + GY_S + 0xBC, off, 8, 1);
         lg("Gyro aim: mode %u, sensitivity %.2f / %.2f, deadzone %.3f, smoothing %.3f, third person %s, first person %s",
            w.mode, (double)w.sens_yaw, (double)w.sens_pitch, (double)w.dz, (double)w.smooth,
            off[0] ? "off" : "on", off[1] ? "off" : "on");

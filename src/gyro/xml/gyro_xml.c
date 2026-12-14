@@ -1,17 +1,17 @@
 /* VI-Patch gyro aim, XML build (GYRO-AIM.md). Same camera method as the payload build (runs/gyroaim/gyro.c v10;
  * method: Gyro4All by gfgerard, MIT): gameplay director (global RVA 0xADB8A30) -> active camera +0x230 ->
  * third-person heading +0x2E70 / pitch +0x2E74 (vtable 0xA2DF1D8), first-person heading +0x2CA0 / pitch +0x2CA4
- * (vtable 0xA2DEF70). Hold L2 on foot and turn the controller.
+ * (vtable 0xA2DEF70). Aim with L2 on foot and turn the controller.
  *
  * XML differences: there is no payload to write data back after the game clears its bss once after start, so
  *  - no constants in memory: every float is built from an immediate (K(bits): movd from a GPR, opaque to the compiler,
  *    so it can't be folded into a .rodata load) and the link fails if anything lands in .rodata;
  *  - fixed settings: L2, sensitivity 1:1 (yaw and pitch), dead zone 0.01 rad/s, third + first person;
- *  - the state (frame time, gravity filter, aim frames) lives in bss and simply starts again from 0 after the clear.
+ *  - the state (frame time, gravity filter) lives in bss and simply starts again from 0 after the clear.
  */
 typedef unsigned char u8; typedef unsigned int u32; typedef unsigned long long u64;
 
-struct S { u64 tprev; float grav[3]; u32 aimf; u32 frames, applied, wrote, miss; };
+struct S { u64 tprev; float grav[3]; u32 frames, applied, wrote, miss; };
 
 extern u64 GPDIR __attribute__((visibility("hidden")));
 extern const u8 VT_TP[] __attribute__((visibility("hidden")));
@@ -69,6 +69,10 @@ __attribute__((section(".text2"), noinline)) static float *camera(void) {
     return hp;
 }
 
+/* gameplay director's weapon state (+0x300, console-found 2026-12-03): 1 = up (aiming with L2, or just fired without it),
+   0xFF = down (also unarmed, workout), 0 / 3 = on its way up / down */
+static int weapon_up(void) { return *(const u8 *)(GPDIR + 0x300) == 1; }
+
 void gyro(u8 *buf, struct S *s, u64 radio, u32 freecam) {
     s->frames++;
     float *g = (float *)(buf + 0x28);
@@ -82,7 +86,7 @@ void gyro(u8 *buf, struct S *s, u64 radio, u32 freecam) {
         if (!(s->grav[i] == s->grav[i])) s->grav[i] = F0;
     }
     if (freecam) return;
-    if (!(*(u32 *)buf & 0x100)) { s->aimf = 0; return; }   /* L2 */
+    if (!(*(u32 *)buf & 0x100)) return;                    /* L2 */
     if (radio && *(u64 *)(radio + 0xF98)) return;          /* in a vehicle: L2 = brake */
     s->applied++;
     float gx = s->grav[0], gy = s->grav[1], gz = s->grav[2], n = sqrt_(gx * gx + gy * gy + gz * gz), wyaw;
@@ -91,10 +95,10 @@ void gyro(u8 *buf, struct S *s, u64 radio, u32 freecam) {
     wyaw = dzone(wyaw);
     float wx = dzone(g[0]);
     float ay = (F0 - wyaw) * dt, ap = wx * dt;            /* sensitivity 1: yaw right +, pitch up + (radians) */
-    if (s->aimf < 6) { s->aimf++; return; }               /* the aim camera settles after L2 */
     if (ay == F0 && ap == F0) return;
     float *hp = camera();
     if (!hp) { s->miss++; return; }
+    if (!weapon_up()) return;
     if (ay != F0) {
         float h = hp[0] - ay;
         if (h > FPI) h -= F2PI; else if (h < FMPI) h += F2PI;

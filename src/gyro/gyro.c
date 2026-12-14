@@ -21,7 +21,7 @@ struct S {                      /* bss 0xE7C6B00 */
     u8  stick[4];               /* +08 */
     u8  trig[2], _p0[2];        /* +0C */
     float fg[3]; u32 fgn;       /* +10 fake gyro, +1C pulse frames left */
-    u32 mode;                   /* +20 0 off, 1 while L2, 2 always */
+    u32 mode;                   /* +20 0 off, 1 while aiming with L2, 2 always */
     float sens_yaw, sens_pitch; /* +24 +28 (negative = invert) */
     float dz;                   /* +2C deadzone rad/s */
     float smooth;               /* +30 soft smoothing threshold rad/s (0 = off) */
@@ -37,9 +37,8 @@ struct S {                      /* bss 0xE7C6B00 */
     float grav[3];              /* +A0 filtered gravity */
     u64 cam;                    /* +B0 camera turned last */
     float roll;                 /* +B8 roll mix for local mode */
-    u32 aimf;                   /* +BC frames since L2 went down */
-    u32 tpoff, fpoff;           /* +C0 +C4 1 = no gyro in third / first person (VI-PATCH rows) */
-    float hv, pv;               /* +C8 +CC heading / pitch read from the frame (debug) */
+    u32 tpoff, fpoff;           /* +BC +C0 1 = no gyro in third / first person (VI-PATCH rows) */
+    float hv, pv;               /* +C4 +C8 heading / pitch read from the frame (debug) */
 };
 
 extern u64 GPDIR __attribute__((visibility("hidden")));
@@ -91,6 +90,10 @@ __attribute__((section(".text2"), noinline)) static float *camera(struct S *s) {
     return hp;
 }
 
+/* gameplay director's weapon state (+0x300, console-found 2026-12-03): 1 = up (aiming with L2, or just fired without it),
+   0xFF = down (also unarmed, workout), 0 / 3 = on its way up / down */
+static int weapon_up(void) { return *(const u8 *)(GPDIR + 0x300) == 1; }
+
 void gyro(u8 *buf, struct S *s, u64 radio, u32 freecam) {
     s->frames++;
     s->ver = 0x47595235;                                  /* "5RYG" */
@@ -115,7 +118,7 @@ void gyro(u8 *buf, struct S *s, u64 radio, u32 freecam) {
         if (!(s->grav[i] == s->grav[i])) s->grav[i] = 0.0f;
     }
     if (!s->mode || freecam) return;
-    if (s->mode == 1 && !(*(u32 *)buf & 0x100)) { s->aimf = 0; return; }
+    if (s->mode == 1 && !(*(u32 *)buf & 0x100)) return;
     if (radio && *(u64 *)(radio + 0xF98)) return;        /* in a vehicle: L2 = brake */
     if (*(const volatile u32 *)&KGUARD[0] != 0x449A5000u) return;   /* constants not written back yet */
     s->applied++;
@@ -130,12 +133,12 @@ void gyro(u8 *buf, struct S *s, u64 radio, u32 freecam) {
     wyaw = soft(s->hy, s->hi, dzone(wyaw, s->dz), s->smooth);
     wx = soft(s->hp, s->hi, dzone(wx, s->dz), s->smooth);
     s->hi++;
-    /* angles this frame (radians): yaw right +, pitch up + ; the aim camera settles for 6 frames after L2 */
+    /* angles this frame (radians): yaw right +, pitch up + */
     float ay = -wyaw * s->sens_yaw * dt, ap = wx * s->sens_pitch * dt;
-    if (s->aimf < 6) { s->aimf++; return; }
     if (ay == 0.0f && ap == 0.0f) return;
     float *hp = camera(s);
     if (!hp) { s->miss++; return; }
+    if (s->mode == 1 && !weapon_up()) return;
     if (ay != 0.0f) {
         float h = hp[0] - ay;                             /* heading grows to the left: yaw right = minus */
         if (h > 3.14159274f) h -= 6.28318548f; else if (h < -3.14159274f) h += 6.28318548f;
