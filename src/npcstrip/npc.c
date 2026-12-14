@@ -96,7 +96,7 @@ extern u8 G_FCOPY4[] H, G_FNOP[] H;
 static inline u64 rdtsc(void) { u32 lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi)); return ((u64)hi << 32) | lo; }
 static u64 ms_since(u64 t0) { u64 k = NS_S.tsc_ms ? NS_S.tsc_ms : 1600000; return (rdtsc() - t0) / k; }
 
-static void ev(u32 code, u32 a, u32 b) {
+H void ev(u32 code, u32 a, u32 b) {
     struct NS *s = &NS_S;
     u32 i = s->evseq % NS_EVN;
     s->ev[i][1] = code; s->ev[i][2] = a; s->ev[i][3] = b;
@@ -338,12 +338,14 @@ static void queue_step(void) {
     s->qmode = 0; s->qn = s->qi = 0;
 }
 
+extern void rs_tick(u32 held, u64 ticks_per_ms) H;
 H void npc_tick(void) {
     struct NS *s = &NS_S;
     if (s->magic != NS_MAGIC) return;
     if (__atomic_exchange_n(&s->busy, 1, __ATOMIC_ACQUIRE)) return;   /* one script thread at a time */
     s->calls++;
     u32 held = *(volatile u32 *)(G_PAD0 + 0x30);
+    rs_tick(held, s->tsc_ms);
     u32 combo = (held & COMBO) == COMBO, all = (held & COMBO_ALL) == COMBO_ALL;
     int edge = combo && !s->prev, edge_all = all && !s->prev_all;
     s->prev = combo; s->prev_all = all;

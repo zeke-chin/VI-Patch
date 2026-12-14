@@ -99,3 +99,5 @@ own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | iconpick 
 own    | 0xE803000 | 0xE803040   | Dismemberment          |          | gDM cave asm/gore_dm_own.asm 54 B + DM_CH float at 0xE803038 (dm_tick)
 own    | 0xE804000 | 0xE806000   | NPC no clothing        |          | fork only: npcstrip/npc.c (link.ld .text), site 0x6C7C1FB chained by the payload
 own    | 0xE806000 | 0xE80E000   | NPC no clothing        |          | fork only: struct NS (state, events, queue, 32 saved looks)
+own    | 0xE80E000 | 0xE810000   | Rotating saves         |          | npcstrip/rotsave.c, executor stub + tick
+own    | 0xE810000 | 0xE810100   | Rotating saves         |          | struct RS (npcstrip/rotsave.h)
