@@ -165,6 +165,28 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > FOV=1
 > ```
 
+### Rotating saves (fork, payload only)
+
+Off by default. Back up your saves first: **the selected manual slots are overwritten without confirmation**.
+Enable autosave in the game, then set these lines in `/data/vi-patch/vipatch.txt`:
+
+```ini
+Rotating saves=1
+Rotating save slots=11-15
+Rotating save minutes=5
+```
+
+Press **L3 + D-pad Down** to save now. A confirmed save advances to the next slot, wraps after the last
+and restarts the timer. Set minutes to `0` for hotkey only. Use a range within 1-15 (e.g. `11-11` for a
+single test slot); invalid ranges revert to 11-15, invalid minutes outside 0-1440 revert to 5.
+These are physical slot numbers, not positions in a list sorted by date. Normal autosaves keep their own slot.
+
+Timed saves wait for safe play conditions. The hotkey skips some checks, including wanted level.
+Avoid missions, cutscenes and character switches: progress from these states may not reload correctly.
+Test loading a disposable save before enabling the timer. The next slot and diagnostic log are in
+`/data/vi-patch/rotsave.next` and `/data/vi-patch/rotsave.log`. An unconfirmed write may still have reached disk;
+check the load menu before retrying.
+
 ### Payload Manager
 
 Install and update the payload from **[PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager)**:

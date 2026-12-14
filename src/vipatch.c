@@ -40,7 +40,7 @@
 #include <sys/user.h>
 #include <sys/mman.h>
 #include <ps5/kernel.h>
-#include <ps5/klog.h>
+#include "npcstrip/rotsave.h"
 #include "colorfilter.h"   /* before patches.h: Color filter types (PR #105, SoftCastleCode) */
 #ifdef PRIVATE
 #include "patches_private.h"
@@ -62,7 +62,6 @@ static FILE *g_log;
 static void lg(const char *fmt, ...) {
     char b[1024]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
     if (g_log) { fprintf(g_log, "%s\n", b); fflush(g_log); }
-    klog_printf("[vi-patch] %s\n", b);
 }
 static void notify(const char *fmt, ...) {
     notify_t n; va_list ap; memset(&n, 0, sizeof n);
@@ -151,8 +150,40 @@ static int phys_rw(uint64_t va, void *buf, size_t len, int wr) {
 /* ------------------------------------------------------------ config: /data/vi-patch/vipatch.txt */
 #define CFG DIR_ "/vipatch.txt"
 static int g_on[48];
+static struct RS g_rs;
+static const char *const rs_keys[] = { "Rotating saves", "Rotating save slots", "Rotating save minutes" };
+static void rs_defaults(FILE *f, unsigned seen) {
+    static const char *const values[] = { "0", "11-15", "5" };
+    for (int i = 0; i < 3; i++)
+        if (!(seen & (1u << i))) fprintf(f, "%s=%s\n", rs_keys[i], values[i]);
+}
+static unsigned rs_config(const char *key, char *value) {
+    int i = 0;
+    while (i < 3 && strcasecmp(key, rs_keys[i])) i++;
+    if (i == 3) return 0;
+    char *end;
+    long a = strtol(value, &end, 10);
+    int ok = end != value;
+    long b = 0;
+    if (i == 1) {
+        while (*end == ' ' || *end == '\t') end++;
+        if (*end == '-') b = strtol(end + 1, &end, 10);
+    }
+    while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
+    ok = ok && !*end;
+    if (i == 0) g_rs.enabled = ok && a == 1;
+    if (i == 1) {
+        ok = ok && a >= 1 && a <= b && b <= 15;
+        g_rs.first = ok ? a - 1 : 10;
+        g_rs.last = ok ? b - 1 : 14;
+    }
+    if (i == 2) g_rs.minutes = ok && a >= 0 && a <= 1440 ? a : 5;
+    return 1u << i;
+}
 static char g_lang[24] = "auto";   /* Language=auto | en | <code>: menu text from /data/vi-patch/lang/<code>.txt (lang.h) */
 static void load_config(int n) {
+    unsigned rs_seen = 0;
+    g_rs = (struct RS){ .first = 10, .last = 14, .minutes = 5 };
     for (int i = 0; i < n; i++) g_on[i] = GROUPS[i].def;
     snprintf(g_lang, sizeof g_lang, "auto");
     FILE *f = fopen(CFG, "r");
@@ -167,6 +198,7 @@ static void load_config(int n) {
                        "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
                        "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
                        "# NPC no clothing: R3 + D-pad Up near a person: clothes off, again: back on. L3 + D-pad Up: everyone within 30 m.\n"
+                       "# Rotating saves: L3 + D-pad Down. Overwrites manual slots (1-15). Minutes 0 = hotkey only.\n"
                        "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
@@ -176,6 +208,7 @@ static void load_config(int n) {
                        "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
                        "# Language: menu text from /data/vi-patch/lang/<code>.txt (auto = console language, en = English).\n\n");
             fprintf(f, "Language=auto\n");
+            rs_defaults(f, 0);
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }
@@ -192,6 +225,8 @@ static void load_config(int n) {
         while (*k == ' ' || *k == '\t') k++;
         while (e >= k && (*e == ' ' || *e == '\t')) *e-- = 0;
         int i;
+        unsigned rk = rs_config(k, eq + 1);
+        if (rk) { rs_seen |= rk; continue; }
         if (!strcasecmp(k, "Language")) {                               /* not a patch: the menu language (lang.h) */
             char *v = eq + 1, *z;
             while (*v == ' ' || *v == '\t') v++;
@@ -211,6 +246,11 @@ static void load_config(int n) {
         fprintf(f, "Language=auto\n");
         fclose(f);
         lg("config: added 'Language=auto'");
+    }
+    if (rs_seen != 7 && (f = fopen(CFG, "a"))) {
+        if (!lastnl) { fputc('\n', f); lastnl = 1; }
+        rs_defaults(f, rs_seen);
+        fclose(f);
     }
     /* a newer payload has patches the file does not list yet: add them with their default */
     for (int i = 0; i < n; i++) {
@@ -2776,7 +2816,7 @@ static void own_tick(void) {
     int ng = sizeof GROUPS / sizeof GROUPS[0], ok = 0, bad = 0;
     for (int i = 0; i < ng; i++) {
         const struct pgroup *g = &GROUPS[i];
-        if (!g_on[i] || !in_own(g)) continue;
+        if ((!g_on[i] && !(g->l == gNPC && g_rs.enabled)) || !in_own(g)) continue;
         int st = g_own ? group_state(g_base, g) : S_FAIL;
         if (st == S_DONE) { lg("%s: already in place (own memory block)", g->name); continue; }
         if (st == S_MIXED && g->l == gNPC) { lg("%s: code of another build in the block: npc_tick_payload swaps it", g->name); continue; }
@@ -2816,6 +2856,7 @@ static void fov_tick(void) {
 static int g_npc_hook, g_npc_warned;
 static uint32_t g_npc_ev;
 static uint64_t g_npc_tsc;
+#include "rotsave.h"
 static int npc_gi(void) {
     static int gi = -2;
     if (gi == -2) { gi = -1; for (int i = 0; i < (int)(sizeof GROUPS / sizeof GROUPS[0]); i++) if (!strcmp(GROUPS[i].name, "NPC no clothing")) gi = i; }
@@ -2833,13 +2874,18 @@ static uint64_t npc_tsc_ms(void) {                    /* rdtsc ticks per ms (the
 }
 static void npc_events(void) {
     uint32_t seq;
-    if (!g_npc_hook || phys_rw(g_base + NPC_S + 0x58, &seq, 4, 0)) return;
+    if (g_npc_hook <= 0 || phys_rw(g_base + NPC_S + 0x58, &seq, 4, 0)) return;
     if (seq < g_npc_ev || seq - g_npc_ev > 16) g_npc_ev = seq;   /* lost track: skip */
     while (g_npc_ev < seq) {
         uint32_t e[4];
         if (phys_rw(g_base + NPC_S + 0x60 + (g_npc_ev % 16) * 16, e, 16, 0)) return;
         g_npc_ev++;
         if (e[0] != g_npc_ev) continue;
+        if (e[1] >= RS_QUEUED && e[1] <= RS_UNCONFIRMED) {
+            if (e[1] == RS_SAVED && !rs_io_error) rs_persist();
+            rs_event(e);
+            continue;
+        }
         static const char *const what[] = { "?", "undress", "dress", "undress (everyone)", "dress (everyone)" };
         const char *w = what[e[2] < 5 ? e[2] : 0];
         int quiet = e[2] >= 3;                        /* everyone: one notification at the end, not one per person */
@@ -2872,13 +2918,24 @@ static int npc_site_write(const uint8_t five[5]) {    /* one aligned 8-byte stor
 }
 static void npc_tick_payload(void) {
     int gi = npc_gi();
-    if (gi < 0 || !g_game || !g_own) return;
+    if (gi < 0 || !g_game || !g_own || g_npc_hook < 0) return;
     uint8_t site[5]; int32_t rel;
     if (phys_rw(g_base + NPC_SITE, site, 5, 0)) return;
     memcpy(&rel, site + 1, 4);
     uint32_t tgt = (uint32_t)(NPC_SITE + 5 + (int64_t)rel);
     int ours = site[0] == 0xE9 && tgt == NPC_ENTRY;
-    if (!g_on[gi]) {                                    /* off in vipatch.txt but still hooked (payload sent again) */
+    if (!g_npc_hook) {
+        int replacing = ours && group_state(g_base, &GROUPS[gi]) != S_DONE;
+        if (!rs_prepare(replacing)) return;
+    } else if (g_rs.enabled && !rs_error) {
+        rs_persist();
+        if (rs_site(RS_UNKNOWN) != RS_HOOKED) {
+            unsigned zero = 0;
+            phys_rw(g_base + RS_STATE, &zero, 4, 1);
+            rs_fail();
+        }
+    }
+    if (!g_on[gi] && !g_rs.enabled) {                  /* neither client needs the shared tick */
         if (ours && !g_npc_hook) {
             uint64_t cont = 0; uint32_t call = 0;
             if (!phys_rw(g_base + NPC_S + 8, &cont, 8, 0) && !phys_rw(g_base + NPC_S + 0x10, &call, 4, 0) && cont > g_base) {
@@ -2889,7 +2946,7 @@ static void npc_tick_payload(void) {
         }
         return;
     }
-    if (ours && !g_npc_hook && group_state(g_base, &GROUPS[gi]) != S_DONE) {
+    if (ours && !g_npc_hook && group_state(g_base, &GROUPS[gi]) == S_MIXED) {
         /* hooked by another build of this mod (payload sent again with a new npc.c): swap the code in the running game.
            Site back first (one qword store), let the script threads leave the old code, then the new code and a clean
            state (the layout may differ: saved looks are lost), then the hook again below. Not while a look streams:
@@ -2900,6 +2957,12 @@ static void npc_tick_payload(void) {
         uint8_t b[5] = { call ? 0xE8 : 0xE9 }; int32_t r0 = (int32_t)(cont - g_base - (NPC_SITE + 5)); memcpy(b + 1, &r0, 4);
         if (npc_site_write(b)) { lg("NPC no clothing: update: site write FAILED"); return; }
         usleep(300000);
+        uint32_t busy = 1;
+        if (phys_rw(g_base + NPC_S + 0x14, &busy, 4, 0) || busy ||
+            phys_rw(g_base + NPC_S + 0x30, &pend, 4, 0) || pend) {
+            npc_site_write(site);
+            return;
+        }
         phys_rw(g_base + NPC_S, &magic0, 4, 1);
         static uint8_t zero[0x1000];
         for (uint32_t o = 0; o < 0x8000; o += sizeof zero) phys_rw(g_base + NPC_S + o, zero, sizeof zero, 1);
@@ -2912,10 +2975,11 @@ static void npc_tick_payload(void) {
     }
     if (ours) {
         if (!g_npc_hook) {
+            if (group_state(g_base, &GROUPS[gi]) != S_DONE) return;
             g_npc_hook = 1; phys_rw(g_base + NPC_S + 0x58, &g_npc_ev, 4, 0);
-            uint32_t on = 1; phys_rw(g_base + NPC_S + 4, &on, 4, 1);
-            lg("NPC no clothing: hook already in place (payload sent again)%s",
-               group_state(g_base, &GROUPS[gi]) == S_DONE ? "" : ", but its code is from another build: restart the game");
+            uint32_t on = g_on[gi]; phys_rw(g_base + NPC_S + 4, &on, 4, 1);
+            rs_attach();
+            lg("Shared script hook already in place (payload sent again)");
         }
         npc_events();
         return;
@@ -2930,14 +2994,15 @@ static void npc_tick_payload(void) {
         return;
     }
     struct { uint32_t magic, on; uint64_t cont; uint32_t cont_call, busy; uint64_t ret, tsc; } st =
-        { 0, 1, g_base + tgt, call, 0, g_base + NPC_SITE + 5, npc_tsc_ms() };
+        { 0, g_on[gi], g_base + tgt, call, 0, g_base + NPC_SITE + 5, npc_tsc_ms() };
     uint32_t magic = 0x5343504Eu;
     if (phys_rw(g_base + NPC_S, &st, sizeof st, 1) || phys_rw(g_base + NPC_S, &magic, 4, 1)) { lg("NPC no clothing: state write failed"); return; }
     uint8_t j[5] = { 0xE9 }; int32_t r = (int32_t)(NPC_ENTRY - (NPC_SITE + 5)); memcpy(j + 1, &r, 4);
     if (npc_site_write(j)) { lg("NPC no clothing: site write FAILED"); return; }
     g_npc_hook = 1; phys_rw(g_base + NPC_S + 0x58, &g_npc_ev, 4, 0);
-    lg("NPC no clothing: on (site %x -> %x, then %s %x). R3 + D-pad Up near a person", NPC_SITE, NPC_ENTRY, call ? "call" : "chain to", tgt);
-    notify("NPC 脱衣已启用：R3+↑ 最近一人，L3+↑ 附近所有人");
+    rs_attach();
+    lg("Shared script hook: site %x -> %x, then %s %x", NPC_SITE, NPC_ENTRY, call ? "call" : "chain to", tgt);
+    if (g_on[gi]) notify("NPC 脱衣已启用：R3+↑ 最近一人，L3+↑ 附近所有人");
 }
 
 static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
@@ -2948,6 +3013,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     lv_reset(); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
     cf_reset();
     g_npc_hook = 0; g_npc_warned = 0; g_npc_ev = 0;
+    rs_error = rs_io_error = 0;
     for (;;) {
         int64_t t0 = now_ms();
         if (find_gta() != g_pid) break;
