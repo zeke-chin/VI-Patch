@@ -1,4 +1,5 @@
-; GTA VI (PPSA38500 v01.002.001) Freecam 1.0 by SoftCastleCode: R3 + D-pad Left = free camera on / off.
+; GTA VI (PPSA38500 v01.002.001) Freecam 1.0 by SoftCastleCode: R3 + D-pad Up = free camera on / off
+; (fork: was R3 + Left; L3 must be up, so L3 + R3 + Up is not it).
 ; Build: nasm -f bin -o freecam.bin freecam.asm   (bytes go to RVA CAVE; XML address = RVA + 0x400000)
 ;
 ; While it is on:
@@ -63,7 +64,7 @@ org CAVE
 %define ST_NPAD   0x08          ; u32 H_PAD hits
 %define ST_NCAM   0x0C          ; u32 H_CAM hits
 %define ST_NCAMON 0x10          ; u32 H_CAM hits while on
-%define ST_SUPP   0x14          ; u32 hide input until R3 / Left are released (after switching off)
+%define ST_SUPP   0x14          ; u32 hide input until R3 / Up are released (after switching off)
 %define ST_YAW    0x18
 %define ST_PITCH  0x1C
 %define ST_POS    0x20          ; x y z (w unused)
@@ -75,7 +76,9 @@ org CAVE
 %define ST_NTOG   0x68          ; u32 number of switches (the payload shows a notification)
 %define ST_TMP    0x70          ; 4 x f32 scratch
 
-%define B_TOGGLE  0x8400        ; R3 + Left
+%define B_TOGGLE  0x1400        ; R3 + Up
+%define B_L3      0x200         ; must be up for the toggle (L3 + R3 combos belong to LPZ)
+%define B_R3      0x400
 %define B_UP      0x1000
 %define B_DOWN    0x4000
 
@@ -88,7 +91,7 @@ pad_hook:
         mov     r9d, [rsi+ST_PREV]              ; held last frame
         mov     [rsi+ST_PREV], r8d
         mov     eax, r8d
-        and     eax, B_TOGGLE
+        and     eax, B_TOGGLE | B_L3
         cmp     eax, B_TOGGLE
         jne     .run
         mov     eax, r9d
@@ -177,7 +180,9 @@ update:
         vucomiss xmm4, xmm5
         jne     .sp
         KF      xmm4, 5.0
-.sp:    mov     eax, r9d
+.sp:    test    r8d, B_R3                       ; R3 held: a combo (this toggle, R3 + Down gyro), not a speed step
+        jnz     .nd
+        mov     eax, r9d
         not     eax
         and     eax, r8d                        ; pressed this frame
         test    eax, B_UP

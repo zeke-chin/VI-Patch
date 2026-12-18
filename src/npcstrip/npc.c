@@ -1,6 +1,6 @@
 /* VI-Patch NPC no clothing (fork-only mod, not for upstream). Runs in the game, in the payload's own memory block.
  *
- * R3 + D-pad Up: the person nearest to the player (pool 3, within NS_RANGE m) loses its clothes; the same combo near
+ * L3 + D-pad Right: the person nearest to the player (pool 3, within NS_RANGE m) loses its clothes; the same combo near
  * a person we undressed puts its clothes back (the pieces it wore are kept in NS.looks, NS_LOOKS people at most).
  * L3 + D-pad Up: everyone within NS_RANGE_ALL m (the NS_Q nearest), nearest first, one after the other (one look
  * streams at a time); again: everyone we undressed gets dressed again, nearest first. People whose clothes could not be read are left alone.
@@ -64,7 +64,7 @@ enum { EV_UNDRESS = 1, EV_DRESS, EV_NOPED, EV_NOSLOT, EV_CAPFAIL, EV_FINFAIL, EV
 extern struct NS NS_S H;
 _Static_assert(__builtin_offsetof(struct NS, evseq) == 0x58 && __builtin_offsetof(struct NS, ev) == 0x60, "payload reads these");
 _Static_assert(sizeof(struct NS) <= 0x8000, "NS_S reservation");
-extern u8 G_PAD0[] H;                                 /* pad 0, held bits u32 +0x30 (R3 0x400, Up 0x1000) */
+extern u8 G_PAD0[] H;                                 /* pad 0, held bits u32 +0x30 (L3 0x200, R3 0x400, Up 0x1000, Right 0x2000) */
 extern u8 G_SCRIPTLOCK[] H, G_OUTFITLOCK[] H, G_OUTFITSLOTS[] H;
 extern u32 G_OUTFITINVALID H;
 extern u8 *G_PLAYERPED H;
@@ -88,8 +88,11 @@ extern u8 *G_PIECEFIND(u64, u32) H;
 extern u32 G_DEFAULTVAR(u32) H;
 extern u8 G_FCOPY4[] H, G_FNOP[] H;
 
-#define COMBO     0x1400u                             /* R3 + D-pad Up */
+/* Fork layout (user 2026-12-18): L3 = clothes (Left self, Right nearest, Up everyone), R3 = camera, L3 + R3 = LPZ.
+   A combo counts only with the other stick button up, so L3 + R3 + Right (LPZ menu) is not L3 + Right. */
+#define COMBO     0x2200u                             /* L3 + D-pad Right */
 #define COMBO_ALL 0x1200u                             /* L3 + D-pad Up */
+#define STICKS    0x0600u                             /* L3 0x200, R3 0x400 */
 #define NS_RANGE     20.0f                            /* metres */
 #define NS_RANGE_ALL 30.0f
 
@@ -344,7 +347,7 @@ H void npc_tick(void) {
     if (__atomic_exchange_n(&s->busy, 1, __ATOMIC_ACQUIRE)) return;   /* one script thread at a time */
     s->calls++;
     u32 held = *(volatile u32 *)(G_PAD0 + 0x30);
-    u32 combo = (held & COMBO) == COMBO, all = (held & COMBO_ALL) == COMBO_ALL;
+    u32 combo = (held & (COMBO | STICKS)) == COMBO, all = (held & (COMBO_ALL | STICKS)) == COMBO_ALL;
     int edge = combo && !s->prev, edge_all = all && !s->prev_all;
     s->prev = combo; s->prev_all = all;
     if (s->pending) { step(); if (edge || edge_all) ev(EV_BUSY, 0, 0); }

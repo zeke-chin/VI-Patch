@@ -40,7 +40,14 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Close game fix**: fixes the hang and the `CE-108255-1` error when you close the game. Made by [Eizovoid](https://github.com/Eizovoid/gta-vi-ps5-patches).
 
-- **First person**: press **R3** + **D-pad Right** to switch between first and third person. Unlock hidden settings exposes the game’s own first-person FOV sliders.
+- **Shortcuts in this fork** (payload only; the XML keeps the upstream buttons). A combo counts only while the other stick button is up, so the **L3 + R3 + D-pad** combos of LPZ Framegen never trigger these:
+
+  | | D-pad Left | D-pad Right | D-pad Up | D-pad Down |
+  |---|---|---|---|---|
+  | **L3** + | No clothing (yourself) | NPC no clothing (nearest person) | NPC no clothing (everyone within 30 m) | — |
+  | **R3** + | First person | — | Freecam | Gyro aim on / off |
+
+- **First person**: press **R3** + **D-pad Left** (this fork; upstream: D-pad Right) to switch between first and third person. Unlock hidden settings exposes the game’s own first-person FOV sliders.
 
 - **Skip intro logos**: the Rockstar logo movie is skipped, so the game goes straight to loading.
 
@@ -50,7 +57,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Custom radio (payload only)**: a new **Custom** station in the radio wheel that plays **your own music**. Put **MP3, FLAC, OGG or WAV** files in `/data/vi-patch/radio/` or in a folder called `radio` on a USB drive. In a car, open the radio wheel and pick **Custom** (the [VI icon](https://github.com/ZiZc3/VI-Patch/blob/main/src/icon/custom-icon-flat.png)).
   - **Folders:** make folders inside `radio`, one per playlist (up to 16). Each one shows its own name and picture in the wheel (put a `cover.png` or `cover.jpg` in the folder).
-  - **Controls:** **R2 / L2** (wheel open) = next / previous song · **L3** (wheel open) = next folder · **L3 + D-pad Right / Left** = next / previous song anytime.
+  - **Controls:** **R2 / L2** (wheel open) = next / previous song · **L3** (wheel open) = next folder (this fork has no L3 + D-pad song skip: L3 + D-pad is clothes).
 > [!NOTE]
 > **Custom radio** needs Unlock hidden settings = 1 to show song names, folder names and covers in the radio wheel.
 
@@ -58,11 +65,11 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **[LPZ 2.0 compatibility](docs/lpz-compat.md)**. This branch disables VI-Patch FOV, ignores `FOV=1` and installs the localized menu once the game reaches the main menu. Use the matching language file from this branch.
 
-- **No clothing**: hold **D-pad Down** and press **R3** to take the clothes off. Do it again to put them back on. Works on Jason and Lucia.
+- **No clothing**: press **L3** + **D-pad Left** (this fork; upstream: hold D-pad Down + R3) to take the clothes off. Do it again to put them back on. Works on Jason and Lucia.
 
-- **Freecam**: press **R3** + **D-pad Left** to fly the camera freely, and again to go back. **Left stick** moves, **right stick** looks, **R1** / **L1** go up / down, hold **R2** to go faster or **L2** to go slower, **D-pad Up** / **Down** double or halve the speed (with the payload it is kept in `/data/vi-patch/freecam.txt`). The game keeps running and the character stays where it is. Made by [SoftCastleCode](https://github.com/SoftCastleCode).
+- **Freecam**: press **R3** + **D-pad Up** (this fork; upstream: D-pad Left) to fly the camera freely, and again to go back. **Left stick** moves, **right stick** looks, **R1** / **L1** go up / down, hold **R2** to go faster or **L2** to go slower, **D-pad Up** / **Down** double or halve the speed (with the payload it is kept in `/data/vi-patch/freecam.txt`). The game keeps running and the character stays where it is. Made by [SoftCastleCode](https://github.com/SoftCastleCode).
 
-- **Gyro aim**: aim by moving your controller. Hold **L2** in third person, first person and when aiming down sights (**R3** while aiming in first person). In the payload it is the **Gyro Aim** row in the **VI-PATCH** tab (off by default). The **Camera** tab has separate **Gyro Sensitivity X** and **Gyro Sensitivity Y** sliders for the left/right and up/down sensitivity.
+- **Gyro aim**: aim by moving your controller. Hold **L2** in third person, first person and when aiming down sights (**R3** while aiming in first person). In the payload it is the **Gyro Aim** row in the **VI-PATCH** tab (off by default); in this fork **R3** + **D-pad Down** switches it on / off as well. The **Camera** tab has separate **Gyro Sensitivity X** and **Gyro Sensitivity Y** sliders for the left/right and up/down sensitivity.
 
 - **Gore dead bodies**: now you can shoot off heads, arms and legs of dead bodies too.
 

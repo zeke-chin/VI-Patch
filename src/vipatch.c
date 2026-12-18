@@ -1,6 +1,6 @@
 /* VI-Patch Payload -- applies VI-Patch patches to Grand Theft Auto VI (PPSA38500 v01.002.001) without PS Patch System.
  *
- * Patches: 60 FPS, First person (R3 + D-pad Right), No Vignette, No depth of field, No Motion Blur, Skip intro logos, Weather fix.
+ * Patches: 60 FPS, First person (R3 + D-pad Left in the fork), No Vignette, No depth of field, No Motion Blur, Skip intro logos, Weather fix.
  *
  * Send it BEFORE starting the game (needed for Skip intro logos). 1.6 stays running (until rest mode / power off):
  * at every GTA VI launch it reads vipatch.txt, checks the original 01.002.001 bytes of every line, writes each patch
@@ -164,10 +164,11 @@ static void load_config(int n) {
                        "# 40 FPS needs 120 Hz output (the 120 Hz switch does it; on a 60 Hz TV it gives 20).\n"
                        "# Use 60 FPS OR 40 FPS, not both.\n"
                        "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
-                       "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
-                       "# NPC no clothing: R3 + D-pad Up near a person: clothes off, again: back on. L3 + D-pad Up: everyone within 30 m.\n"
-                       "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
-                       "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
+                       "# Shortcuts (a combo counts only with the other stick button up; L3 + R3 + D-pad belongs to LPZ):\n"
+                       "#   L3 + D-pad Left = No clothing (yourself), Right = NPC no clothing (nearest person), Up = everyone within 30 m.\n"
+                       "#   R3 + D-pad Left = First person, Up = Freecam, Down = Gyro aim on / off.\n"
+                       "# Radio on Custom: in the wheel R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
+                       "# Gyro aim: R3 + D-pad Down or VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV is disabled for LPZ 2.0. FOV=1 is ignored.\n"
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
                        "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
@@ -941,7 +942,7 @@ static void hz_tick(void) {
     notify("120 Hz on");
     hz_pacing();
 }
-/* Freecam (asm/freecam.asm, R3 + D-pad Left): the cave keeps its state at FC_S (bss tail). Once per game start the
+/* Freecam (asm/freecam.asm, R3 + D-pad Up in the fork): the cave keeps its state at FC_S (bss tail). Once per game start the
    payload gives it the speed / look values of freecam.txt; when D-pad Up / Down change the speed in game it is saved
    back. On / off is shown as a notification, and the hook counters go to the log (H_CAM has to count every frame). */
 #define FC_S     0xE7C7E00u
@@ -951,7 +952,7 @@ static int g_fc_init; static uint32_t g_fc_tog; static float g_fc_speed, g_fc_lo
 static void fc_save(float speed, float look) {
     FILE *f = fopen(FCCFG, "w");
     if (!f) return;
-    fprintf(f, "# VI-Patch Freecam (R3 + D-pad Left). Left stick move, right stick look, R1 / L1 up / down,\n"
+    fprintf(f, "# VI-Patch Freecam (R3 + D-pad Up). Left stick move, right stick look, R1 / L1 up / down,\n"
                "# R2 faster (x5), L2 slower (x0.1), D-pad Up / Down speed x2 / /2 (saved here).\n"
                "# speed = metres per second (0.25 to 128), look = turn speed in radians per second.\n"
                "speed=%.2f\nlook=%.2f\n", (double)speed, (double)look);
@@ -994,7 +995,7 @@ static void fc_tick(void) {
     if (s.ntog != g_fc_tog) {
         g_fc_tog = s.ntog;
         if (s.on) notify("Freecam on\nL stick move, R stick look\nR1 / L1 up / down, R2 fast, L2 slow\n"
-                         "D-pad Up / Down speed x2 / /2 (%.2g m/s)\nR3 + Left: back", (double)s.speed);
+                         "D-pad Up / Down speed x2 / /2 (%.2g m/s)\nR3 + Up: back", (double)s.speed);
         else notify("Freecam off");
         lg("Freecam %s: hooks pad %u, camera %u (%u while on)", s.on ? "on" : "off", s.npad, s.ncam, s.ncamon);
     }
@@ -1459,9 +1460,9 @@ static void rc_tick(void) {
     else if (strstr(part, "done rc ")) { lg("Radio: add ended without adding Custom (see custom.log): not set up this game"); g_rc_state = -1; }
     else if (now_ms() - g_rc_t > 180000) { lg("Radio: add gave no result in 180 s (see custom.log): not set up this game"); g_rc_state = -1; }
 }
-/* Radio combo (user 2026-12-01): while our music plays (D3 true), L3 + D-pad Right = next song, L3 + D-pad Left = previous
-   song. Pad 0 = eboot + 0xE063630, held bits u32 +0x30: L3 0x200, Right 0x2000, Left 0x8000 (GYRO.md, console-verified).
-   Polled every 50 ms by game_loop while playing; acts on the press edge. Read only. */
+/* Pad 0 = eboot + 0xE063630, held bits u32 +0x30: L3 0x200, R3 0x400, Up 0x1000, Right 0x2000, Down 0x4000, Left 0x8000
+   (GYRO.md, console-verified). Polled every 50 ms by game_loop; acts on the press edge. Read only. (The L3 + D-pad
+   Right / Left song skip of 2026-12-01 is gone in the fork: L3 + D-pad is clothes now.) */
 #define PAD0_HELD 0xE063660u
 static uint32_t g_pad_last;
 /* R2 / L2 with the radio wheel open on Custom = next / previous song (the wheel's own L1 / R1 change station). From
@@ -1563,13 +1564,9 @@ static void rc_pad(void) {
                 lg("Radio: wheel open on Custom: L3: folder %d", k);
             }
         }
-    } else {
-        /* L3 + D-pad Right / Left = next / previous song, as in 1.9.2 */
-        int nx = (h & 0x2200) == 0x2200, pv = (h & 0x8200) == 0x8200;
-        int was_nx = (g_pad_last & 0x2200) == 0x2200, was_pv = (g_pad_last & 0x8200) == 0x8200;
-        if (nx && !was_nx) { player_cmd("next"); lg("Radio: L3 + Right: next song"); }
-        if (pv && !was_pv) { player_cmd("prev"); lg("Radio: L3 + Left: previous song"); }
     }
+    /* Fork (user 2026-12-18): no L3 + D-pad Right / Left song skip. L3 + D-pad is No clothing / NPC no clothing now;
+       songs still skip with R2 / L2 in the wheel. */
     /* R2 0x2 / L2 0x1 (console-measured: held words 0x8002 / 0x8001 with the wheel open).
        Issue #146 (R2 needed 2-3 presses): wheel_on_custom() measures the game clock rate over the time since its last
        call, and it was only called on a press -> the first press averaged over normal-speed gameplay (rate ~1 = "wheel not
@@ -1595,6 +1592,40 @@ static void rc_pad(void) {
         lg("Radio: wheel open on Custom: %s: %s song", r2 ? "R2" : "L2", r2 ? "next" : "previous");
     }
     g_pad_last = h;
+}
+/* R3 + D-pad Down (fork, user 2026-12-18) = Gyro aim on / off, live. The same switch as the VI-PATCH > Camera > Gyro Aim
+   row (tog_tick): the code + site lines of gGY are written or put back, the row and vipatch.txt follow, so menu and key
+   agree. The code lives in the own block, so the key works once the block is made (the game has finished starting).
+   L3 must be up: L3 + R3 + D-pad belongs to LPZ. Polled with rc_pad (50 ms), acts on the press edge. */
+#define GY_KEY   0x4400u                          /* R3 + Down */
+#define GY_STICK 0x0600u                          /* L3 0x200, R3 0x400 */
+static void gy_pad(void) {
+    static uint32_t last;
+    uint32_t h = 0;
+    if (!g_game || rc_rd(g_base + PAD0_HELD, &h, 4)) { last = 0; return; }
+    int now = (h & (GY_KEY | GY_STICK)) == GY_KEY, was = (last & (GY_KEY | GY_STICK)) == GY_KEY;
+    last = h;
+    if (!now || was) return;
+    if (!g_own) { lg("Gyro aim key: own block not made yet"); notify("体感瞄准：游戏加载完成后才能切换"); return; }
+    int st = lines_state(gGY + 1, 5);
+    if (st != S_ORIG && st != S_DONE) { lg("Gyro aim key: code not as expected (state %d)", st); notify("体感瞄准切换失败"); return; }
+    int want = st != S_DONE;
+    if (want && lines_state(gGY, 1) != S_DONE && lines_write(gGY, 1, 1)) {   /* constants first (gy_tick keeps them) */
+        lg("Gyro aim key: constants write FAILED"); notify("体感瞄准切换失败"); return;
+    }
+    if (lines_write(gGY + 1, 5, want)) { lg("Gyro aim key: %s FAILED (bytes not as expected)", want ? "on" : "off"); notify("体感瞄准切换失败"); return; }
+    for (int i = 0; i < NTOG; i++) {
+        if (TOG[i].l != gGY + 1) continue;
+        if (row_here(TOG[i].title_rva, joaat_l(TOG[i].key))) {   /* the row shows it at once, and tog_tick sees no change */
+            uint8_t v = (uint8_t)want;
+            phys_rw(g_base + TOG[i].val_rva, &v, 1, 1);
+            g_tog_last[i] = want;
+        } else g_tog_last[i] = -1;
+    }
+    int gi = cfg_index("Gyro aim");
+    if (gi >= 0 && g_on[gi] != want) { g_on[gi] = want; if (cfg_set("Gyro aim", want)) lg("  vipatch.txt NOT written"); }
+    lg("Gyro aim key (R3 + Down): %s", want ? "on" : "off");
+    notify("体感瞄准：%s", want ? "开" : "关");
 }
 /* Radio inject (RADIO-INJECT.md), default when Custom radio is on (tv.txt = old TV path): our songs through the game's own wave
    player. Cave runs/radioinject/ri.c (591 B at RI_CAVE) = slot 0 of the wave player vtable (RVA 0xA395598, original
@@ -2834,8 +2865,8 @@ static void npc_tick_payload(void) {
     uint8_t j[5] = { 0xE9 }; int32_t r = (int32_t)(NPC_ENTRY - (NPC_SITE + 5)); memcpy(j + 1, &r, 4);
     if (npc_site_write(j)) { lg("NPC no clothing: site write FAILED"); return; }
     g_npc_hook = 1; phys_rw(g_base + NPC_S + 0x58, &g_npc_ev, 4, 0);
-    lg("NPC no clothing: on (site %x -> %x, then %s %x). R3 + D-pad Up near a person", NPC_SITE, NPC_ENTRY, call ? "call" : "chain to", tgt);
-    notify("NPC 脱衣已启用：R3+↑ 最近一人，L3+↑ 附近所有人");
+    lg("NPC no clothing: on (site %x -> %x, then %s %x). L3 + D-pad Right near a person", NPC_SITE, NPC_ENTRY, call ? "call" : "chain to", tgt);
+    notify("NPC 脱衣已启用：L3+→ 最近一人，L3+↑ 附近所有人");
 }
 
 static void game_loop(pid_t pid, uint64_t base) {
@@ -2859,6 +2890,7 @@ static void game_loop(pid_t pid, uint64_t base) {
             usleep((useconds_t)(wait < 50 ? wait : 50) * 1000);
             if (proc_cr3(g_pid) != g_cr3) { alive = 0; break; }   /* game gone: never walk its freed page tables */
             rc_pad();
+            gy_pad();
             if (g_game && g_rc_state == 2 && g_ri == 1) ri_label();   /* new song text within 50 ms (was 250 ms) */
             lv_tick();
             npc_events();
