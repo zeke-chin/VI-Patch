@@ -1,11 +1,11 @@
 /* Menu language (VI-PATCH tab and the hidden settings rows): /data/vi-patch/lang/<code>.txt
  *
- * The rows' text lives in the names pool of "Unlock hidden settings" (g_names, 6 lines back to back at RVA 0x9ECA400):
+ * The rows' text lives in the names pool of "Unlock hidden settings" (g_names, 6 lines back to back at RVA 0xE810400):
  *   u64 count | count x {u32 hash, u32 0, u64 object} | count x object {u64 vtable, u64 string} | vtable | strings
  * The game asks the pool for a text by the joaat hash of its label (vip_no_bloom, vip_no_bloom_desc, ...) and shows the
  * object's string. A language file gives new strings for some labels; build_names_lang() packs them (and the English of
  * every label the file leaves out) into the same string area, points the objects at them and keeps the result as a copy
- * of g_names. patch_game() then checks and writes that copy exactly like the original lines (same rvas, same sizes:
+ * of g_names. own_tick() then checks and writes that copy exactly like the original lines (same rvas, same sizes:
  * nothing outside the pool moves). No file, Language=en, or anything unexpected = the built-in English lines, unchanged.
  *
  * File: UTF-8, one "key=text" per line, '#' starts a comment line. key = the row's label (vip_...) or 0x<hash> for the
@@ -13,7 +13,7 @@
  * break (game text markup). lang/en.txt in the repository lists every key with its English text.
  */
 #define LANG_DIR   DIR_ "/lang"
-#define NP_RVA     0x9eca400u                  /* names pool start (RVA); VA = 0x400000 + RVA (g_names needs that base) */
+#define NP_RVA     0xe810400u                  /* names pool start (RVA); VA = 0x400000 + RVA (g_names needs that base) */
 #define NP_VA      (0x400000ull + NP_RVA)
 #define NP_LINES   8                           /* the pool is 6 lines today; room for a little growth */
 #define LANG_MAX   256                         /* translated labels per file */
@@ -21,7 +21,7 @@
 int sceSystemServiceParamGetInt(int id, int *value);
 
 static struct pline g_names_lang[sizeof g_names / sizeof g_names[0]];
-static int g_names_lang_on;                    /* 1 = patch_game() uses g_names_lang instead of g_names */
+static int g_names_lang_on;                    /* 1 = own_tick() uses g_names_lang instead of g_names */
 static char *g_np_hex[NP_LINES];
 static struct { uint32_t hash; char *text; } g_lt[LANG_MAX];
 static int g_lt_n;
@@ -222,7 +222,7 @@ static void lang_load(void) {
     else lg("Language: %s.txt not used: built-in English", file);
 }
 
-/* the group patch_game() checks and writes: g_names with the language's strings when there is one */
+/* the group own_tick() checks and writes: g_names with the language's strings when there is one */
 static const struct pgroup *lang_group(const struct pgroup *g, struct pgroup *tmp) {
     if (g->l != g_names || !g_names_lang_on) return g;
     *tmp = *g; tmp->l = g_names_lang;

@@ -30,7 +30,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **PS5 Pro (TAA / PSSR) preset**: The game uses the base PS5 graphics preset, for more FPS. **with TAA** gives the most FPS; **with PSSR** keeps the Pro's PSSR upscaler Use only one. Made By [Criminal](https://github.com/TheaCriminal) and Raul.
 
-- **Ultrawide 21:9 / 32:9**: for ultrawide monitors. The game renders 21:9 or 32:9 squeezed into the 16:9 signal (the PS5 only outputs 16:9), and your monitor stretches it back. Not compatible with Third person FOV patch.
+- **Ultrawide 21:9 / 32:9**: for ultrawide monitors. The game renders 21:9 or 32:9 squeezed into the 16:9 signal (the PS5 only outputs 16:9), and your monitor stretches it back. The LPZ build skips Ultrawide if another patch owns the projection hook.
 
 - **Weather fix**: on version 01.002.001 the weather gets stuck on sunny days (a game bug). This brings back rain, storms, hurricanes, fog and the four seasons.
 
@@ -40,7 +40,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Close game fix**: fixes the hang and the `CE-108255-1` error when you close the game. Made by [Eizovoid](https://github.com/Eizovoid/gta-vi-ps5-patches).
 
-- **First person**: press **R3** + **D-pad Right** to switch between first and third person. FOV can be change using the Unlock hidden settings patch.
+- **First person**: press **R3** + **D-pad Right** to switch between first and third person. Unlock hidden settings exposes the game’s own first-person FOV sliders.
 
 - **Skip intro logos**: the Rockstar logo movie is skipped, so the game goes straight to loading.
 
@@ -56,7 +56,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Unlock hidden settings (payload only)**: shows the settings game hide in the menu. **Camera → First Person** field of view and in vehicles, head bob, camera auto level, first person in cover / vehicles / ragdoll, hood camera, underwater and **Controller → First Person Aim and Look** first-person look and aim sensitivity and acceleration, plus mouse settings.
 
-- **Third person FOV (payload only)**: a wider or closer third-person view, set in `/data/vi-patch/fov.txt` and can be changed while you play.
+- **[LPZ 2.0 compatibility](docs/lpz-compat.md)**. This branch disables VI-Patch FOV, ignores `FOV=1` and installs the localized menu once the game reaches the main menu. Use the matching language file from this branch.
 
 - **No clothing**: hold **D-pad Down** and press **R3** to take the clothes off. Do it again to put them back on. Works on Jason and Lucia.
 
@@ -101,7 +101,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 Most patches work with **both**. A few don't:
 
-- 📦 **Payload only:** Custom radio · Unlock hidden settings · Third person FOV · Color filter · 120 Hz switch
+- 📦 **Payload only:** Custom radio · Unlock hidden settings · Color filter · 120 Hz switch
 - 📄 **XML only:** Unlock FPS
 
 > [!NOTE]
@@ -162,7 +162,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Unlock hidden settings=1
 > Ultrawide 21:9=0
 > Ultrawide 32:9=0
-> FOV=1
+> FOV=0
 > ```
 
 ### Payload Manager
@@ -189,7 +189,7 @@ The VI-PATCH tab and the hidden settings rows can be shown in another language (
 
 No file for the language = English, as before. File names are language codes: `ja`, `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de`, `es`, `it`, `pt-BR`, `ru`, `pl`, ... (`pt-BR` falls back to `pt.txt`).
 
-**Translating:** copy [`src/lang/en.txt`](src/lang/en.txt) to `<code>.txt` and translate the text after each `=`. Keys you leave out stay English. All texts share one area of 3527 bytes in the game; `python3 lang/langtool.py lang/<code>.txt` (in `src/`) checks a file and shows what would not fit.
+**Translating:** copy [`src/lang/en.txt`](src/lang/en.txt) to `<code>.txt` and translate the text after each `=`. Keys you leave out stay English. All texts share one area of 4632 bytes in the game; `python3 lang/langtool.py lang/<code>.txt` (in `src/`) checks a file and shows what would not fit.
 
 ---
 

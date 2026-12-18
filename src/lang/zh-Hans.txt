@@ -33,7 +33,7 @@ vip_sec_start=游戏启动
 
 # --- 选项
 vip_ultrawide=超宽屏
-vip_ultrawide_desc=0 = 关，1 = 21:9，2 = 32:9。用于超宽显示器：请将显示器设为拉伸/全宽。开启时第三人称视野调节不生效。VI-Patch 新增。
+vip_ultrawide_desc=0 = 关，1 = 21:9，2 = 32:9。请将显示器设为拉伸或全宽。LPZ 已接管投影时，此项不可用。
 vip_skip_logos=跳过开场标志
 vip_skip_logos_desc=跳过游戏启动时的标志动画，下次启动游戏时生效。VI-Patch 新增。
 vip_uncensored=未删减内容
@@ -51,10 +51,6 @@ vip_radio_vol=电台音量
 vip_radio_vol_desc=仅调节 VI-Patch 电台音乐的音量（不影响游戏和 PS5 音量）。0-10，默认 10 = 100%。VI-Patch 新增。
 vip_radio_car=仅在车内播放
 vip_radio_car_desc=开：仅在载具内播放音乐，步行时暂停。关：随处播放。VI-Patch 新增。
-vip_radio_next=下一首
-vip_radio_next_desc=打开即切到下一首。需要运行 vi-radio.elf。VI-Patch 新增。
-vip_radio_prev=上一首
-vip_radio_prev_desc=打开即返回上一首。需要运行 vi-radio.elf。VI-Patch 新增。
 vip_radio_custom=自定义
 vip_no_bloom=关闭泛光
 vip_no_bloom_desc=移除灯光、太阳和天空周围的泛光。可与“关闭镜头光晕”同时使用。VI-Patch 新增。
@@ -66,12 +62,12 @@ vip_time_of_day=游戏时间
 vip_time_of_day_desc=1-24 将时钟设为该整点，时间继续流逝。0 = 不修改时钟。VI-Patch 新增。
 vip_sec_camera=镜头
 vip_fp_fov=第一人称视野
-vip_fp_fov_desc=0 = 关：仅使用游戏设置（镜头 > 第一人称 > 视野）。1-74 在此基础上放大或缩小第一人称视野：14 = 100%，每级 5%（35% 至 400%）。VI-Patch 新增。
+vip_fp_fov_desc=LPZ 2.0 兼容版已禁用此项。请在游戏设置的“镜头 > 第一人称 > 视野”中调整。
 vip_gyro=体感瞄准
 vip_gyro_desc=步行时按住 L2 并转动手柄瞄准（默认关闭）。第三人称/第一人称：选择生效的视角（第一人称在按 R3 机瞄时也生效）。灵敏度 10 = 1:1（1-30）。VI-Patch 新增。
 vip_gyro_tp=体感：第三人称
 vip_gyro_fp=体感：第一人称
-vip_gyro_sens=体感灵敏度
+vip_gyro_sens=体感灵敏度 X
 vip_color_filter=色彩滤镜
 vip_color_filter_desc=0 关，1 罪城霓虹，2 迈阿密粉，3 墨西哥滤镜，4 黄金时刻，5 合成波，6 黑色电影，7 老电影，8 夜视，9 漂白，10 冷蓝，11 矩阵。作者 SoftCastleCode。
 vip_filter_strength=滤镜强度
@@ -80,3 +76,11 @@ vip_no_cam_shake=关闭镜头抖动
 vip_no_cam_shake_desc=移除射击、爆炸和高速驾驶时的镜头抖动，手柄震动保留。VI-Patch 新增。
 vip_weather=天气
 vip_weather_desc=0 = 正常天气。1 晴，2 晴朗，3 少云，4 多云，5 阴天，6 霾，7 薄雾，8 雾，9 毛毛雨，10 阵雨，11 雨，12 大雨，13 雷暴，14 热带风暴，15 飓风，16 冰雹，17 沙尘暴。VI-Patch 新增。
+vip_gyro_sens_y=体感灵敏度 Y
+vip_gyro_inv_x=反转体感 X 轴
+vip_gyro_inv_y=反转体感 Y 轴
+vip_sec_gore=血腥效果
+vip_gore_dead=尸体伤害
+vip_gore_dead_desc=射击尸体仍可打断四肢或头部。
+vip_dismember=肢解概率
+vip_dismember_desc=0 = 游戏默认。1-100 表示击中四肢或头部时将其打断的概率（%）。100 表示每次命中都会打断。

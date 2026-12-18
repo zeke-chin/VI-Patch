@@ -12,7 +12,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ZONES = {"text": (0x8F692DC, 0x8F6C000), "bss": (0xE7C54E8, 0xE7C8000), "own": (0xE800000, 0xE840000)}
+ZONES = {"ro": (0x9EC8EC0, 0x9ECC000), "text": (0x8F692DC, 0x8F6C000), "bss": (0xE7C54E8, 0xE7C8000), "own": (0xE800000, 0xE840000)}
 XML_BASE = 0x400000                 # PS Patch System XML addresses are VAs with the eboot at 0x400000
 SKIP_DIRS = {"third_party"}
 SKIP_FILES = {"ri_icon.h"}          # texture data, no addresses
@@ -142,7 +142,7 @@ def check(rows, uses):
 
 def report(rows):
     for z, (lo, hi) in ZONES.items():
-        iv = sorted((r["start"], r["end"]) for r in rows if r["zone"] == z and not r["ext"])
+        iv = sorted((r["start"], r["end"]) for r in rows if r["zone"] == z and (not r["ext"] or z == "ro"))
         used, cur, gaps = 0, lo, []
         for s, e in iv:
             if s > cur:

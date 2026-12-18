@@ -1,3 +1,4 @@
+; Legacy view cave only. Never include in the LPZ-compatible payload.
 ; GTA VI (PPSA38500 v01.002.001) "view cave" v2: FOV in percent (3rd / 1st person separate) + ultrawide letterbox.
 ; Build: fov\build_fov.py (nasm in WSL, capstone checks). Read FOV.md. v1 (L3 + D-pad slider): fov\slider-v1\.
 ;
@@ -37,8 +38,8 @@ org CAVE
 
 %define G_ASPECT     0xE7BBB18
 %define G_DEBUGFLAGS 0xD826A14
-%define D_K          0x9EC9F00
-%define D_N          0x9EC9F08
+%define D_K          0x9EC9F00    ; caves:ignore (legacy only, outside payload)
+%define D_N          0x9EC9F08    ; caves:ignore (legacy only, outside payload)
 %define S_N          0xE7C7F80
 %define S_NFP        0xE7C7F88
 %define DELTA        (D_N - S_N)    ; S_N -> D_N and S_NFP -> D_NFP (D+0x10)

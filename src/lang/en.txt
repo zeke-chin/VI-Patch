@@ -3,7 +3,7 @@
 # and set Language=auto (console language) or Language=<code> in vipatch.txt. Restart GTA VI.
 # UTF-8. key=text, one per line. A key left out keeps the English. ~n~ = new line.
 # 0x........ keys: rows of the game's own hidden settings (their label name is not known, the game asks by hash).
-# All texts share one area of 3527 bytes in the game; check with: python3 lang/langtool.py lang/<code>.txt
+# All texts share one area of 4632 bytes in the game; check with: python3 lang/langtool.py lang/<code>.txt
 
 # --- Camera (game rows)
 0xd95ac7f9=Field of View
@@ -36,50 +36,54 @@ vip_sec_start=Game Start
 
 # --- rows
 vip_ultrawide=Ultrawide
-vip_ultrawide_desc=0 = Off, 1 = 21:9, 2 = 32:9. For ultrawide monitors: set the monitor to stretch / full wide. Third person FOV is off while it is on. Added by VI-Patch.
+vip_ultrawide_desc=0 = Off, 1 = 21:9, 2 = 32:9. Set the monitor to stretch / full wide. Unavailable when LPZ owns the projection hook.
 vip_skip_logos=Skip Intro Logos
-vip_skip_logos_desc=Skips the logos when the game starts. Applies the next time you start the game. Added by VI-Patch.
+vip_skip_logos_desc=Skips the logos when the game starts. Applies the next time you start the game.
 vip_uncensored=Uncensored
-vip_uncensored_desc=Experimental. People already on screen may only change after a new scene or area. Added by VI-Patch.
+vip_uncensored_desc=Experimental. People already on screen may only change after a new scene or area.
 vip_no_dof=No Depth of Field
-vip_no_dof_desc=Removes the background blur (depth of field). Added by VI-Patch.
+vip_no_dof_desc=Removes the background blur (depth of field).
 vip_no_lens_flare=No Lens Flare
-vip_no_lens_flare_desc=Removes the lens flares from the sun and lights. Added by VI-Patch.
+vip_no_lens_flare_desc=Removes the lens flares from the sun and lights.
 vip_no_vignette=No Vignette
-vip_no_vignette_desc=Removes the dark corners when driving fast or aiming. Added by VI-Patch.
+vip_no_vignette_desc=Removes the dark corners when driving fast or aiming.
 vip_sec_radio=Radio
 vip_radio_on=Radio
-vip_radio_on_desc=Plays your own music (files in /data/vi-patch/radio or a USB radio folder). Needs vi-radio.elf running; turn the game radio off. Added by VI-Patch.
+vip_radio_on_desc=Plays your own music (files in /data/vi-patch/radio or a USB radio folder). Needs vi-radio.elf running; turn the game radio off.
 vip_radio_vol=Radio Volume
-vip_radio_vol_desc=Volume of the VI-Patch radio music only (not the game or the PS5 volume). 0-10, default 10 = 100 %. Added by VI-Patch.
+vip_radio_vol_desc=Volume of the VI-Patch radio music only (not the game or the PS5 volume). 0-10, default 10 = 100 %.
 vip_radio_car=Car Only
-vip_radio_car_desc=On: the music plays only in a vehicle and pauses on foot. Off: it plays everywhere. Added by VI-Patch.
-vip_radio_next=Next Track
-vip_radio_next_desc=Switch on to skip to the next track. Needs vi-radio.elf running. Added by VI-Patch.
-vip_radio_prev=Previous Track
-vip_radio_prev_desc=Switch on to go back to the previous track. Needs vi-radio.elf running. Added by VI-Patch.
+vip_radio_car_desc=On: the music plays only in a vehicle and pauses on foot. Off: it plays everywhere.
 vip_radio_custom=Custom
 vip_no_bloom=No Bloom
-vip_no_bloom_desc=Removes the bloom glow around lights, the sun and the sky. Works together with No Lens Flare. Added by VI-Patch.
+vip_no_bloom_desc=Removes the bloom glow around lights, the sun and the sky. Works together with No Lens Flare.
 vip_no_motion_blur=No Motion Blur
-vip_no_motion_blur_desc=Fully removes the motion blur when driving fast or turning the camera. The game setting only lowers it. Added by VI-Patch.
+vip_no_motion_blur_desc=Fully removes the motion blur when driving fast or turning the camera. The game setting only lowers it.
 vip_no_dark_edges=No Dark Edges
-vip_no_dark_edges_desc=Removes the dark shading at the top, bottom and sides of the screen. Added by VI-Patch.
+vip_no_dark_edges_desc=Removes the dark shading at the top, bottom and sides of the screen.
 vip_time_of_day=Time of Day
-vip_time_of_day_desc=1-24 sets the clock to that hour; time keeps running. 0 = leave the clock alone. Added by VI-Patch.
+vip_time_of_day_desc=1-24 sets the clock to that hour; time keeps running. 0 = leave the clock alone.
 vip_sec_camera=Camera
 vip_fp_fov=First Person FOV
-vip_fp_fov_desc=0 = Off: only the game setting (Camera > First Person > Field of View). 1-74 widens or narrows the first-person view on top of it: 14 = 100 %, each step 5 % (35 % to 400 %). Added by VI-Patch.
+vip_fp_fov_desc=Disabled for LPZ 2.0. Use Camera > First Person > Field of View in the game settings.
 vip_gyro=Gyro Aim
-vip_gyro_desc=Hold L2 on foot and turn the controller to aim (off by default). Third / First Person: where it works (first person also when aiming down sights, R3). Sensitivity 10 = 1:1 (1-30). Added by VI-Patch.
+vip_gyro_desc=Hold L2 on foot and turn the controller to aim (off by default). Third / First Person: where it works (first person also when aiming down sights, R3). Sensitivity X (left/right) and Y (up/down): 10 = 1:1 (1-30). Invert X / Y: turn the other way.
 vip_gyro_tp=Gyro Third Person
 vip_gyro_fp=Gyro First Person
-vip_gyro_sens=Gyro Sensitivity
+vip_gyro_sens=Gyro Sensitivity X
 vip_color_filter=Color Filter
 vip_color_filter_desc=0 Off, 1 Vice Neon, 2 Miami Pink, 3 Mexico Filter, 4 Golden Hour, 5 Synthwave, 6 Noir, 7 Old Film, 8 Night Vision, 9 Bleach, 10 Cold Blue, 11 Matrix. By SoftCastleCode.
 vip_filter_strength=Filter Strength
 vip_filter_strength_desc=0 = each filter at its own strength, 1-10 = 10-100 %.
 vip_no_cam_shake=No Camera Shake
-vip_no_cam_shake_desc=Removes the camera shake when shooting, from explosions and while driving fast. Controller vibration stays. Added by VI-Patch.
+vip_no_cam_shake_desc=Removes the camera shake when shooting, from explosions and while driving fast. Controller vibration stays.
 vip_weather=Weather
-vip_weather_desc=0 = normal weather. 1 Sunny, 2 Clear, 3 Scattered clouds, 4 Clouds, 5 Overcast, 6 Haze, 7 Misty, 8 Fog, 9 Drizzle, 10 Showers, 11 Rain, 12 Heavy rain, 13 Thunderstorm, 14 Tropical storm, 15 Hurricane, 16 Hail, 17 Sandstorm. Added by VI-Patch.
+vip_weather_desc=0 = normal weather. 1 Sunny, 2 Clear, 3 Scattered clouds, 4 Clouds, 5 Overcast, 6 Haze, 7 Misty, 8 Fog, 9 Drizzle, 10 Showers, 11 Rain, 12 Heavy rain, 13 Thunderstorm, 14 Tropical storm, 15 Hurricane, 16 Hail, 17 Sandstorm.
+vip_gyro_sens_y=Gyro Sensitivity Y
+vip_gyro_inv_x=Gyro Invert X
+vip_gyro_inv_y=Gyro Invert Y
+vip_sec_gore=Gore
+vip_gore_dead=Gore Dead Bodies
+vip_gore_dead_desc=Dead bodies can still lose limbs and the head when you shoot them.
+vip_dismember=Dismemberment
+vip_dismember_desc=0 = game default. 1-100 = chance in % that a hit cuts off the limb or head it hits. 100 = every hit.

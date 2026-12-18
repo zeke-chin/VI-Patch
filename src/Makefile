@@ -1,5 +1,6 @@
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
-CFLAGS := -Wall -Wextra -O2
+RADIO_HEADERS ?= .
+CFLAGS := -Wall -Wextra -O2 -I$(RADIO_HEADERS)
 # Custom radio wheel icon: the one 128x128 RGBA file (swap it here and rebuild)
 ICON ?= icon/custom-icon-flat.rgba
 
@@ -7,7 +8,7 @@ ICON ?= icon/custom-icon-flat.rgba
 # make radio    -> regenerate those two headers from your own vi-radio.elf / radiocustom.elf (see radio/BUILD.md)
 # make private  -> vi-patch-private.elf (only for maintainers who have patches_private.h; skipped otherwise)
 all: ri_icon.h
-	python3 fnv.py --header vi_radio_elf.h radiocustom_elf.h
+	python3 fnv.py --header $(RADIO_HEADERS)/vi_radio_elf.h $(RADIO_HEADERS)/radiocustom_elf.h
 	$(CC) $(CFLAGS) -o vi-patch.elf vipatch.c -lSceSystemService
 
 ri_icon.h: $(ICON)

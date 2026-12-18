@@ -11,7 +11,7 @@ import re
 import struct
 import sys
 
-NP_RVA = 0x9ECA400
+NP_RVA = 0xE810400
 NP_VA = 0x400000 + NP_RVA
 
 
