@@ -121,7 +121,8 @@ static int rs_prepare(int replacing) {
     if (phys_rw(g_base + RS_STATE, &s, sizeof s, 0)) return 0;
     if (!s.enabled && !s.stage && !replacing && rs_site(RS_UNKNOWN) != RS_HOOKED) return 1;
     if (!replacing && g_rs.enabled && s.enabled && s.first == g_rs.first &&
-        s.last == g_rs.last && s.minutes == g_rs.minutes && rs_site(RS_UNKNOWN) == RS_HOOKED) return 1;
+        s.last == g_rs.last && s.minutes == g_rs.minutes && s.seconds == g_rs.seconds &&
+        rs_site(RS_UNKNOWN) == RS_HOOKED) return 1;
     if (phys_rw(g_base + RS_STATE, &zero, 4, 1) ||
         phys_rw(g_base + NPC_S + 0x14, &busy, 4, 0) || busy ||
         phys_rw(g_base + RS_STATE, &s, sizeof s, 0) || s.stage) return 0;
@@ -146,5 +147,7 @@ static void rs_attach(void) {
     s.slot = rs_next();
     if (phys_rw(g_base + RS_STATE, &s, sizeof s, 1) || rs_site(RS_HOOKED) != RS_HOOKED ||
         phys_rw(g_base + RS_STATE, &g_rs.enabled, 4, 1)) { rs_fail(); return; }
-    rs_message(1, "Rotating saves r2 ready: slots %u-%u, next %u, interval %u min", s.first + 1, s.last + 1, s.slot + 1, s.minutes);
+    rs_message(1, "Rotating saves r3 ready: slots %u-%u, next %u, interval %u %s",
+               s.first + 1, s.last + 1, s.slot + 1, s.seconds ? s.seconds : s.minutes,
+               s.seconds ? "sec" : "min");
 }

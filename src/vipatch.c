@@ -177,6 +177,7 @@ static void load_config(int n) {
                        "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
                        "# NPC no clothing: R3 + D-pad Up near a person: clothes off, again: back on. L3 + D-pad Up: everyone within 30 m.\n"
                        "# Rotating saves: L3 + D-pad Down. Overwrites manual slots (1-15). Minutes 0 = hotkey only.\n"
+                       "# For testing replace Rotating save minutes with Rotating save seconds (5-86400). Never set both.\n"
                        "# Keep all three rotating save settings once each. No inline comments. Use 11-11 for slot 11 only.\n"
                        "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
@@ -238,6 +239,9 @@ static void load_config(int n) {
     }
     if (!rs_config_apply(&rs, &g_rs))
         notify("Rotating saves OFF: check all three settings in vipatch.txt (one each, no inline comments)");
+    else if (g_rs.enabled)
+        lg("Rotating saves r3 configured: slots %u-%u, interval %u sec",
+           g_rs.first + 1, g_rs.last + 1, rs_interval_seconds(&g_rs));
     if (!seen_lang && (f = fopen(CFG, "a"))) {                            /* config from an older payload: add the Language line */
         if (!lastnl) { fputc('\n', f); lastnl = 1; }
         fprintf(f, "Language=auto\n");

@@ -141,7 +141,7 @@ static void finish(struct RS *s, u64 now, u32 event) {
         s->completed = s->generation;
     }
     if (event == RS_UNCONFIRMED) s->paused = 1;
-    s->due = now + s->rate * 60000 * s->minutes;
+    s->due = now + s->rate * 1000 * rs_interval_seconds(s);
     ev(event, slot, s->generation);
     publish(IDLE);
 }
@@ -217,7 +217,8 @@ void rs_tick(u32 held, u64 rate) {
         return;
     }
     s->rate = rate;
-    if (!s->due) s->due = now + rate * 60000 * s->minutes;
+    u32 interval = rs_interval_seconds(s);
+    if (!s->due) s->due = now + rate * 1000 * interval;
     /* The game cannot read its execute-only text. The payload checks the site
      * on demand and acknowledges this generation in writable state. */
     int checked = s->checking != CHECK_NONE;
@@ -230,7 +231,7 @@ void rs_tick(u32 held, u64 rate) {
         if (__atomic_load_n(&s->verified, __ATOMIC_ACQUIRE) != s->generation) return;
         quick = s->checking == CHECK_HOTKEY;
         s->checking = CHECK_NONE;
-    } else if (!quick && (!s->minutes || now < s->due)) return;
+    } else if (!quick && (!interval || now < s->due)) return;
     int reason = ready();
     if (reason) {
         if (reason == RS_OFF) {

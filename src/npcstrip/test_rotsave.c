@@ -250,6 +250,26 @@ int main(void) {
     press();
     assert(stage() == IDLE && !RS_S.checking);
     RS_S.last = RS_S.slot = 10;
+    /* The test timer waits five full seconds after each completion. A slow
+     * queue cannot accumulate more requests or eat the next interval. */
+    RS_S.last = 11;
+    RS_S.seconds = 5;
+    RS_S.due = 0;
+    tick(1, 0);
+    for (unsigned i = 0; i < 2; i++) {
+        before = requests;
+        tick(4999, 0);
+        assert(!RS_S.checking && requests == before);
+        tick(1, 0);
+        assert(RS_S.checking == CHECK_TIMER);
+        acknowledge();
+        tick(7500, 0);
+        assert(requests == before + 1 && COUNT == 1 && !RS_S.checking);
+        complete(1, 0);
+        assert(last == RS_SAVED && RS_S.slot == 11 - i && RS_S.due == now + 5000);
+    }
+    RS_S.seconds = 0;
+    RS_S.last = 10;
     submit();
     complete(0, 0);
     assert(last == RS_UNCONFIRMED && RS_S.paused && RS_S.slot == 10);

@@ -7,8 +7,13 @@ struct RS {
     unsigned generation, index, metadata, held, warned, observed, started;
     unsigned long long op, rate, due, deadline, debounce;
     unsigned checking, verified, delayed, paused;
+    unsigned seconds;  /* alternative to minutes, zero in older builds */
 };
 _Static_assert(sizeof(struct RS) <= 0x100, "RS_STATE reservation");
+
+static inline unsigned rs_interval_seconds(const struct RS *s) {
+    return s->seconds ? s->seconds : s->minutes * 60;
+}
 
 enum { RS_QUEUED = 100, RS_STARTED, RS_WRITE, RS_SAVED, RS_OFF, RS_BUSY,
        RS_UNSAFE, RS_REJECTED, RS_LOST, RS_TIMEOUT, RS_FAILED, RS_UNCONFIRMED,

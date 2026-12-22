@@ -52,6 +52,23 @@ static void check(const char *on, const char *slots, const char *minutes, int du
     if (!valid) assert(!g_rs.enabled);
 }
 
+static void check_seconds(const char *value, unsigned expected) {
+    struct rs_config c = {0};
+    assert(rs_config_key(&c, "Rotating saves", "1"));
+    assert(rs_config_key(&c, "Rotating save slots", "11-12"));
+    assert(rs_config_key(&c, "Rotating save seconds", value));
+    assert(rs_config_apply(&c, &g_rs) == (expected != 0));
+    assert(!g_rs.minutes && rs_interval_seconds(&g_rs) == expected);
+    assert(g_rs.enabled == (expected != 0));
+    if (expected) {
+        struct rs_config mixed = c;
+        assert(rs_config_key(&mixed, "Rotating save minutes", "0"));
+        assert(!rs_config_apply(&mixed, &g_rs) && !g_rs.enabled);
+        assert(rs_config_key(&c, "Rotating save seconds", "6"));
+        assert(!rs_config_apply(&c, &g_rs) && !g_rs.enabled);
+    }
+}
+
 int main(void) {
     char dir[] = "/tmp/rs-payload.XXXXXX";
     assert(mkdtemp(dir) && !chdir(dir));
@@ -75,6 +92,14 @@ int main(void) {
         check("1", "11-11", bad_times[i], 0, 0);
     check("1", "1-15", "1440", 0, 1);
     assert(g_rs.first == 0 && g_rs.last == 14 && g_rs.minutes == 1440);
+    assert(rs_interval_seconds(&g_rs) == 86400);
+    check_seconds("5", 5);
+    check_seconds(" 86400\r\n", 86400);
+    check_seconds("0", 0);
+    check_seconds("4", 0);
+    check_seconds("86401", 0);
+    check_seconds("5s", 0);
+    check_seconds("5.0", 0);
     check("0", "11-15", "5", 0, 1);
     assert(!g_rs.enabled);
     check("1\r\n", " 11 - 11 \r\n", "\t0\n", 0, 1);

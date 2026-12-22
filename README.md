@@ -181,8 +181,13 @@ the last and restarts the timer. Slots use physical numbers 1–15, independent 
 each setting exactly once. Use 0 or 1 for the switch, a start-end range for slots and 0–1440 whole
 minutes. Put comments on separate lines. Incomplete, duplicate or invalid settings disable rotation.
 
+For a short test, **replace** the minutes line with `Rotating save seconds=5` (5–86400 whole
+seconds). Setting both units disables rotation. Keep `Rotating save minutes=0` on its own for
+hotkey-only mode. The timer starts again after a save finishes. Busy or unsafe states defer
+the check by five seconds, and requests never overlap. Restart the game to apply config edits.
+
 For the first test, reserve a disposable slot and set the range to `11-11` (if slot 11 is disposable)
-and minutes to `0` (hotkey only). Start a fresh game process and check the **Rotating saves r2 ready**
+and minutes to `0` (hotkey only). Start a fresh game process and check the **Rotating saves r3 ready**
 notification for the selected range, next slot and interval. In free roam, use the hotkey once. Load
 that save from the game menu and check again after a normal restart before enabling timed saves.
 Both triggers check player safety before and after the payload confirms readiness. Avoid missions,
