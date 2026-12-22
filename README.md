@@ -44,7 +44,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
   | | D-pad Left | D-pad Right | D-pad Up | D-pad Down |
   |---|---|---|---|---|
-  | **L3** + | No clothing (yourself) | NPC no clothing (nearest person) | NPC no clothing (everyone within 30 m) | [Save to next slot](#rotating-saves) |
+  | **L3** + | No clothing (yourself) | NPC no clothing (nearest person) | NPC no clothing (everyone within 30 m) | [Quick save](#rotating-saves) |
   | **R3** + | First person | — | Freecam | Gyro aim on / off |
 
 - **First person** is off by default. Set `First person=1` in `vipatch.txt` and restart the game. Hold **R3** and press **D-pad Left** to switch views in this fork. Upstream uses **D-pad Right**. The shortcut works independently of `FOV`.
@@ -133,8 +133,9 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 ## Run Payload
 
 > [!IMPORTANT]
-> **By default, this fork saves every five minutes, overwriting one manual slot at a time from 11 to 15.**
-> To keep those saves, set `Rotating saves=0` or [choose different slots](#rotating-saves) before starting GTA VI.
+> **The timer overwrites slots 11–15 every five minutes. L3 + D-pad Down overwrites slots 9–10.**
+> To protect existing saves, [choose different slots](#rotating-saves) or set both
+> `Rotating saves=0` and `Quick save=0` before starting GTA VI.
 > Fully close the game before switching from a test build.
 
 1. Send `vi-patch.elf` with your payload loader **before** you start the game.
@@ -150,6 +151,8 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Rotating save slots=11-15
 > Rotating save minutes=5
 > Rotating save debug=0
+> Quick save=1
+> Quick save slots=9-10
 > 60 FPS=1
 > 40 FPS=0
 > 120 Hz=1
@@ -196,25 +199,36 @@ Rotating saves=1
 Rotating save slots=11-15
 Rotating save minutes=5
 Rotating save debug=0
+Quick save=1
+Quick save slots=9-10
 ```
 
-**L3 + D-pad Down** requests a save immediately. Both triggers use the same physical slots, regardless
-of menu sorting. After a confirmed save the rotation advances, wrapping from 15 to 11 by default.
-Five saves at five-minute intervals span about 20 minutes from oldest to newest. The timer restarts
-when a save finishes. If the player or save system is busy, it checks again after five seconds.
-Missed saves never stack up.
+Slot numbers refer to physical saves regardless of the order shown in the game's menu.
+**Each write replaces the selected save without a prompt.**
 
-- `Rotating saves=0` disables both triggers. To keep just the shortcut, leave the switch on and
-  use `Rotating save minutes=0`.
-- Choose a range within 1–15, such as `11-11` for one slot. **Selected manual saves are replaced without a prompt.**
+| Default slots | Use | Feedback |
+|---|---|---|
+| 1–8 | Reserved for saving from the game menu | Game UI |
+| 9–10 | Press **L3 + D-pad Down** to alternate quick saves | Confirmation with slot number after success, or a reason if unavailable |
+| 11–15 | Timer, every five minutes | Silent, including failures |
+
+A quick save leaves the timer and its next slot unchanged. When both come due together,
+the shortcut goes first. Pressing it during a pending save reports that the game is busy.
+The timer rechecks temporary blocks every five seconds. Missed intervals never stack up.
+
+Each rotation advances only on confirmed success. The payload records the next slots
+in `/data/vi-patch/quicksave.next` and `/data/vi-patch/rotsave.next`. If a write cannot
+be confirmed, both pause for the session. Check the save before restarting the game.
+
+- `Quick save=0` disables the shortcut. `Rotating saves=0` or a zero-minute interval stops the timer.
+- Choose separate ranges within 1–15. Use `9-9` to keep just one quick save.
+  Overlapping enabled ranges, duplicate keys and incomplete settings disable both features.
 - Use 0–1440 whole minutes. For testing, replace the minutes line with `Rotating save seconds=5`
-  (5–86400 whole seconds). Duplicate keys, mixed units or incomplete settings disable rotation.
-- The optional `Rotating save debug=1` shows startup and successful save notifications. By default these
-  go only to `/data/vi-patch/rotsave.log`. Failures and a paused rotation still show a warning.
-
-Put comments on separate lines and restart the game after edits. If a write cannot be confirmed,
-rotation pauses for the session. Check the save before restarting. The payload remembers the next
-slot in `/data/vi-patch/rotsave.next`.
+  (5–86400 whole seconds). Never use both units together.
+- `Rotating save debug=1` adds details to `/data/vi-patch/rotsave.log` without enabling timer popups.
+- On upgrade, a legacy `Rotating saves=0` keeps both features off until explicitly enabled.
+  If the old timer range overlaps 9–10, the shortcut stays off. Choose a separate range before enabling it.
+- Put comments on separate lines and restart the game after edits.
 
 ### Payload Manager
 

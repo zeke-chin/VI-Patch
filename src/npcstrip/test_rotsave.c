@@ -17,9 +17,13 @@ static struct Op op;
 static unsigned last, warnings, requests, lock, wanted, reject;
 static unsigned arrested, no_control, switching, faded, missing_ped, queue_delays, write_delays;
 static u8 profile[1024];
+static unsigned event_slot, hotkey;
 
 void ev(u32 code, u32 slot, u32 generation) {
-    assert(slot < 15 && generation == RS_S.generation);
+    hotkey = !!(slot & RS_QUICK_EVENT);
+    event_slot = slot & ~RS_QUICK_EVENT;
+    assert(event_slot < 15 && generation == RS_S.generation);
+    if (code != RS_BUSY && code != RS_PAUSED) assert(RS_S.quick == hotkey);
     last = code;
     if (code == RS_OFF) warnings++;
     if (code == RS_QUEUE_DELAY) queue_delays++;
@@ -81,6 +85,7 @@ static void complete(int observed, unsigned result) {
     op.phase = 9;
     assert(rs_redirect(&op, op.meta) && STEP == 1);
     assert(!rs_redirect(&op, op.meta));
+    assert(SLOT == target(&RS_S));
     op.phase = 10;
     RESULT = 1;
     if (!observed) MODE = 6;              /* 0: the save never ran for our slot in manual mode */
@@ -108,7 +113,8 @@ int main(void) {
     op.vt = (u64)(IMAGE + 0xa1bdfe0);
     op.type = 14;
     HEAD = TAIL = 23;
-    RS_S = (struct RS){.enabled = 1, .first = 10, .last = 14, .slot = 10, .minutes = 5};
+    RS_S = (struct RS){.enabled = RS_TIMER | RS_QUICK, .first = 10, .last = 14, .slot = 10, .minutes = 5,
+                       .quick_first = 8, .quick_last = 9, .quick_slot = 8};
     assert(!rs_redirect(&op, 0));
     tick(1, 0);
     tick(300000, 0);
@@ -166,7 +172,7 @@ int main(void) {
     assert(!RS_S.checking);         /* held hotkey is not a second press */
     submit();
     complete(1, 2);
-    assert(last == RS_FAILED && RS_S.slot == 11);
+    assert(last == RS_FAILED && RS_S.quick_slot == 8);
     submit();
     op.phase = 9;
     HEAD++;
@@ -185,7 +191,7 @@ int main(void) {
     assert(stage() == EXPIRED && !STEP && queue_delays == 1);
     dequeue();
     tick(1, 0);
-    assert(last == RS_TIMEOUT && stage() == IDLE && RS_S.slot == 11);
+    assert(last == RS_TIMEOUT && stage() == IDLE && RS_S.quick_slot == 8);
     assert(!rs_redirect(&op, op.meta));
 
     /* Executor reaches the deadline before the polling tick. */
@@ -195,7 +201,7 @@ int main(void) {
     assert(rs_redirect(&op, op.meta) && stage() == EXPIRED && !STEP && !MODE);
     dequeue();
     tick(1, 0);
-    assert(last == RS_TIMEOUT && RS_S.slot == 11);
+    assert(last == RS_TIMEOUT && RS_S.quick_slot == 8);
     reject = 1;
     press();
     acknowledge();
@@ -210,16 +216,16 @@ int main(void) {
     tick(10, 0);
     before = requests;
     tick(120001, 0);
-    assert(last == RS_WRITE_DELAY && stage() == RUNNING && RS_S.slot == 11);
+    assert(last == RS_WRITE_DELAY && stage() == RUNNING && RS_S.quick_slot == 8);
     press();
     tick(120001, 0);
-    assert(requests == before && write_delays == 1 && RS_S.slot == 11);
+    assert(requests == before && write_delays == 1 && RS_S.quick_slot == 8);
     dequeue();
     RESULT = 0;
     tick(1, 0);
-    assert(last == RS_SAVED && RS_S.slot == 12 && RS_S.completed == RS_S.generation);
+    assert(last == RS_SAVED && RS_S.quick_slot == 9 && RS_S.quick_completed == RS_S.generation);
     tick(1, 0);
-    assert(RS_S.slot == 12 && !RS_S.checking);
+    assert(RS_S.quick_slot == 9 && !RS_S.checking);
     /* Even an error result must not free the slot while the worker is active. */
     submit();
     op.phase = 9;
@@ -230,30 +236,29 @@ int main(void) {
     op.result = 2;
     TASK = 3;
     tick(120001, 0);
-    assert(stage() == RUNNING && RS_S.slot == 12 && write_delays == 2);
+    assert(stage() == RUNNING && RS_S.quick_slot == 9 && write_delays == 2);
     dequeue();
     RESULT = 2;
     tick(10, 0);
-    assert(last == RS_FAILED && stage() == IDLE && RS_S.slot == 12);
-    for (unsigned n = 12; n <= 14; n++) {
+    assert(last == RS_FAILED && stage() == IDLE && RS_S.quick_slot == 9);
+    for (unsigned n = 0; n < 4; n++) {
         submit();
-        assert(RS_S.slot == n);
+        assert(RS_S.quick_slot == 9 - n % 2 && RS_S.slot == 11);
         complete(1, 0);
+        assert(hotkey && last == RS_SAVED && event_slot == 9 - n % 2 && RS_S.slot == 11);
     }
-    assert(RS_S.slot == 10);
-    submit();
-    complete(2, 0);
-    assert(last == RS_SAVED && RS_S.slot == 11);
-    RS_S.first = RS_S.last = RS_S.slot = 10;
+    RS_S.quick_first = RS_S.quick_last = RS_S.quick_slot = 8;
     for (int i = 0; i < 3; ++i) {
         submit();
-        complete(1, 0);
-        assert(last == RS_SAVED && RS_S.slot == 10);
+        complete(2, 0);
+        assert(last == RS_SAVED && RS_S.quick_slot == 8);
     }
-    RS_S.last = RS_S.slot = 15;
+    RS_S.quick_last = RS_S.quick_slot = 15;
     press();
     assert(stage() == IDLE && !RS_S.checking);
-    RS_S.last = RS_S.slot = 10;
+    RS_S.quick_last = 9;
+    RS_S.quick_slot = 8;
+    RS_S.slot = 10;
     /* The test timer waits five full seconds after each completion. A slow
      * queue cannot accumulate more requests or eat the next interval. */
     RS_S.last = 11;
@@ -289,11 +294,49 @@ int main(void) {
         assert(requests == before + 1 && RS_S.due == now + 300000);
     }
     assert(RS_S.slot == 10);
+    /* The shortcut wins a simultaneous deadline. The timer is still due
+     * after the quick save and accepts no second request while checking. */
+    RS_S.due = now + 1001;
+    u64 due = RS_S.due;
+    submit();
+    assert(RS_S.quick && RS_S.quick_slot == 8 && RS_S.due == due);
+    complete(1, 0);
+    assert(hotkey && event_slot == 8 && RS_S.quick_slot == 9 && RS_S.slot == 10 && RS_S.due == due);
+    tick(1, 0);
+    assert(RS_S.checking == CHECK_TIMER && !hotkey && event_slot == 10);
+    unsigned pending = RS_S.generation;
+    press();
+    assert(last == RS_BUSY && hotkey && RS_S.checking == CHECK_TIMER && !RS_S.quick);
+    RS_S.verified = pending;
+    tick(1, 0);
+    assert(last == RS_QUEUED && !hotkey && event_slot == 10);
+    press();
+    assert(hotkey && last == RS_BUSY);
+    complete(2, 0);
+    assert(!hotkey && last == RS_SAVED && event_slot == 10 && RS_S.slot == 11 && RS_S.quick_slot == 9);
+    due = RS_S.due;
+    submit();
+    complete(1, 2);
+    assert(last == RS_FAILED && hotkey && RS_S.quick_slot == 9 && RS_S.due == due);
+    submit();
+    complete(1, 0);
+    assert(RS_S.slot == 11 && RS_S.quick_slot == 8 && RS_S.due == due);
+    RS_S.enabled = RS_TIMER;
+    before = requests;
+    press();
+    assert(!RS_S.checking && requests == before);
+    RS_S.enabled = RS_QUICK;
+    tick(600000, 0);
+    assert(!RS_S.checking && requests == before);
+    profile[0x3d4] = 0;
+    press(); press();
+    assert(last == RS_OFF && hotkey && warnings == 3);
+    profile[0x3d4] = 1;
+    RS_S.enabled = RS_TIMER | RS_QUICK;
     RS_S.minutes = 0;
-    RS_S.last = 10;
     submit();
     complete(0, 0);
-    assert(last == RS_UNCONFIRMED && RS_S.paused && RS_S.slot == 10);
+    assert(last == RS_UNCONFIRMED && RS_S.paused && hotkey && RS_S.quick_slot == 8);
     before = requests;
     press();
     assert(last == RS_PAUSED);

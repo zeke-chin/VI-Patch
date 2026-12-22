@@ -16,12 +16,14 @@ static struct RS g_rs, live;
 static uint64_t g_base;
 static unsigned char site[9];
 static int fail_ack, notices;
+static char message[256];
 typedef struct { char msg[256]; } notify_t;
 static int64_t now_ms(void) { return 0; }
 static long file_size(const char *p) { (void)p; return 0; }
 static void sceKernelSendNotificationRequest(int a, notify_t *n, size_t b, int c) {
     (void)a; (void)b; (void)c;
     assert(n->msg[0]);
+    strcpy(message, n->msg);
     ++notices;
 }
 static int phys_rw(uint64_t offset, void *buf, size_t len, int write);
@@ -59,7 +61,7 @@ static void check_seconds(const char *value, unsigned expected) {
     assert(rs_config_key(&c, "Rotating save seconds", value));
     assert(rs_config_apply(&c, &g_rs) == (expected != 0));
     assert(!g_rs.minutes && rs_interval_seconds(&g_rs) == expected);
-    assert(g_rs.enabled == (expected != 0));
+    assert((g_rs.enabled & RS_TIMER) == (expected != 0));
     if (expected) {
         struct rs_config mixed = c;
         assert(rs_config_key(&mixed, "Rotating save minutes", "0"));
@@ -86,6 +88,7 @@ static void check_defaults(void) {
     assert(!ferror(f) && !fclose(f));
     assert(rs_config_apply(&c, &g_rs) && g_rs.enabled && !g_rs.debug);
     assert(g_rs.first == 10 && g_rs.last == 14 && rs_interval_seconds(&g_rs) == 300);
+    assert(g_rs.enabled == (RS_TIMER | RS_QUICK) && g_rs.quick_first == 8 && g_rs.quick_last == 9);
     check(NULL, NULL, NULL, 0, 1);
     assert(g_rs.enabled && !g_rs.debug && g_rs.minutes == 5 && !g_rs.seconds);
     assert(g_rs.first == 10 && g_rs.last == 14);
@@ -107,28 +110,74 @@ static void check_defaults(void) {
     assert(!rs_config_apply(&c, &g_rs) && !g_rs.enabled);
 }
 
+static void check_quick_config(void) {
+    struct rs_config c = {0}, both;
+    assert(rs_config_key(&c, "Quick save", "1"));
+    assert(!rs_config_apply(&c, &g_rs) && !g_rs.enabled);
+    assert(rs_config_key(&c, "Quick save slots", "9-10"));
+    assert(rs_config_apply(&c, &g_rs) && g_rs.enabled == RS_QUICK && !rs_interval_seconds(&g_rs));
+    both = c;
+    assert(rs_config_key(&c, "Rotating saves", "0"));
+    assert(rs_config_apply(&c, &g_rs) && g_rs.enabled == RS_QUICK);
+    assert(rs_config_key(&c, "Quick save", "0"));
+    assert(!rs_config_apply(&c, &g_rs) && !g_rs.enabled);
+    assert(rs_config_key(&both, "Rotating saves", "1"));
+    assert(rs_config_key(&both, "Rotating save minutes", "5"));
+    c = both;
+    assert(rs_config_key(&c, "Rotating save slots", "10-14"));
+    assert(!rs_config_apply(&c, &g_rs) && !g_rs.enabled);
+    assert(rs_config_key(&both, "Rotating save slots", "11-15"));
+    assert(rs_config_apply(&both, &g_rs) && g_rs.enabled == (RS_TIMER | RS_QUICK));
+    both.quick = 0;
+    assert(rs_config_apply(&both, &g_rs) && g_rs.enabled == RS_TIMER);
+    c = (struct rs_config){0};
+    assert(rs_config_key(&c, "Quick save slots", "9-10"));
+    assert(!rs_config_apply(&c, &g_rs) && !g_rs.enabled);
+    c = (struct rs_config){0};
+    assert(rs_config_key(&c, "Quick save", "1"));
+    assert(rs_config_key(&c, "Quick save slots", "0-10"));
+    assert(!rs_config_apply(&c, &g_rs) && !g_rs.enabled);
+    check("1", "8-12", "3", 0, 1); /* legacy overlapping range keeps its timer */
+    assert(g_rs.enabled == RS_TIMER);
+}
+
 static void check_notices(void) {
     int before = notices;
     uint32_t event[] = {1, RS_SAVED, 10, 42};
     rs_event(event);
-    assert(notices == before);
     FILE *log = fopen(RS_LOG, "r");
     char buf[1024] = {0};
     assert(log && fread(buf, 1, sizeof buf - 1, log) && !fclose(log));
     assert(strstr(buf, "Rotating saves ready") && strstr(buf, "Saved to slot 11"));
-    g_rs.debug = 1;
-    rs_event(event);
-    assert(notices == before + 1);
+    for (unsigned debug = 0; debug <= 1; debug++) {
+        g_rs.debug = debug;
+        for (event[1] = RS_QUEUED; event[1] <= RS_PAUSED; ++event[1])
+            if (event[1] != RS_VERIFY) rs_event(event);
+        assert(notices == before);
+    }
     g_rs.debug = 0;
-    event[1] = RS_FAILED;
-    rs_event(event);
-    assert(notices == before + 2);
+    event[2] = 8 | RS_QUICK_EVENT;
+    for (event[1] = RS_QUEUED; event[1] <= RS_WRITE; ++event[1]) rs_event(event);
+    assert(notices == before);
+    const struct { unsigned code; const char *text; } cases[] = {
+        {RS_SAVED, "快捷存档成功（槽位 9）"}, {RS_UNSAFE, "当前无法存档"},
+        {RS_OFF, "请在游戏设置中开启自动存档"}, {RS_BUSY, "正在存档"},
+        {RS_REJECTED, "当前无法存档"}, {RS_TIMEOUT, "存档失败"}, {RS_FAILED, "存档失败"},
+        {RS_UNCONFIRMED, "结果未确认"}, {RS_PAUSED, "已暂停写入"}
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        event[1] = cases[i].code;
+        rs_event(event);
+        ++before;
+        assert(notices == before && strstr(message, cases[i].text));
+    }
 }
 
 int main(void) {
     char dir[] = "/tmp/rs-payload.XXXXXX";
     assert(mkdtemp(dir) && !chdir(dir));
     check_defaults();
+    check_quick_config();
     check("1", NULL, NULL, 0, 0);
     check("1", "11-11", NULL, 0, 0);
     check("1", NULL, "0", 0, 0);
@@ -157,33 +206,46 @@ int main(void) {
     assert(g_rs.enabled && g_rs.first == 10 && g_rs.last == 10 && !g_rs.minutes);
     FILE *f = fopen(RS_NEXT, "w");
     assert(f && fprintf(f, "14\n") > 0 && !fclose(f));
-    assert(rs_next() == 10);
+    assert(rs_next(RS_NEXT, g_rs.first, g_rs.last) == 10);
     /* The payload is the only verifier. It must reject a missing site and
      * failed acknowledgements, and return the correct request ID on success. */
     uint32_t event[] = {1, RS_VERIFY, 10, 42};
     live.enabled = 1;
     rs_event(event);
-    assert(!live.verified && !live.enabled && rs_error && notices == 1);
+    assert(!live.verified && !live.enabled && rs_error && notices == 0);
     rs_error = 0;
     unsigned char original[] = {0,0,0x48,0x8d,0x3d,0x57,0x56,0xab,0x05};
     memcpy(site, original, sizeof site);
     assert(rs_prepare(0));
     rs_attach();
     assert(live.enabled && live.slot == 10 && !live.minutes && !live.verified);
-    assert(notices == 1);
+    assert(notices == 0);
     check_notices();
     rs_event(event);
     assert(live.verified == 42 && live.enabled && !rs_error);
     live.completed = 42;
+    live.quick_completed = 43;
+    live.quick_slot = 9;
+    assert(!mkdir(QS_NEXT ".tmp", 0700));
     rs_persist();
-    assert(live.persisted == 42);
+    assert(live.persisted == 42 && !live.quick_persisted && rs_io_error == RS_QUICK);
+    assert(!rmdir(QS_NEXT ".tmp"));
+    rs_persist();
+    assert(live.quick_persisted == 43 && !rs_pending(&live) && !rs_io_error);
+    assert(rs_next(QS_NEXT, 8, 9) == 9);
+    assert(rs_next(QS_NEXT, 6, 7) == 6);
     check("1", "11-15", "5", 0, 1);
-    assert(rs_next() == 10);
+    assert(rs_next(RS_NEXT, g_rs.first, g_rs.last) == 10);
+    live.enabled = 0;
+    rs_attach();
+    assert(live.quick_slot == 9 && live.slot == 10);
     fail_ack = 1;
+    int before = notices;
+    event[2] = 9 | RS_QUICK_EVENT;
     event[3]++;
     rs_event(event);
-    assert(live.verified == 42 && !live.enabled && rs_error);
-    assert(!unlink(RS_LOG) && !unlink(RS_NEXT));
+    assert(!live.verified && !live.enabled && rs_error && notices == before + 1);
+    assert(!unlink(RS_LOG) && !unlink(RS_NEXT) && !unlink(QS_NEXT));
     assert(!chdir("/") && !rmdir(dir));
     puts("rotating saves payload: OK");
 }

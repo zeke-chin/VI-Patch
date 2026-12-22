@@ -164,7 +164,7 @@ static void load_config(int n) {
     if (!f) {
         struct stat st;
         if (!stat(CFG, &st)) {
-            notify("Cannot read vipatch.txt. Rotating saves OFF");
+            notify("Cannot read vipatch.txt. Timer and quick saves OFF");
             return;
         }
         f = fopen(CFG, "wx");
@@ -181,10 +181,11 @@ static void load_config(int n) {
                        "# Radio on Custom: in the wheel R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
                        "# Gyro aim: R3 + D-pad Down or VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV=1 enables the VI-PATCH first-person FOV row and third-person fov.txt. Use FOV=0 with LPZ XRS.\n"
-                       "# Rotating saves overwrite manual slots 11-15 every 5 minutes by default. L3 + D-pad Down saves now.\n"
-                       "# Set Rotating saves=0 to disable. Minutes 0 = hotkey only. Set Rotating save debug=1 for popups.\n"
+                       "# Rotating saves silently overwrite slots 11-15 every 5 minutes. Rotating saves=0 stops the timer.\n"
+                       "# L3 + D-pad Down alternates quick saves in slots 9-10 with feedback. Quick save=0 stops the shortcut.\n"
+                       "# Keep the two ranges separate. Rotating save debug=1 adds details to rotsave.log only.\n"
                        "# For testing replace Rotating save minutes with Rotating save seconds (5-86400). Never set both.\n"
-                       "# Keep one switch, one slot range and one interval. No inline comments. Use 11-11 for slot 11 only.\n"
+                       "# No inline comments. Use 11-11 for slot 11 only.\n"
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
                        "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
@@ -200,7 +201,7 @@ static void load_config(int n) {
                 return;
             }
         }
-        notify("Cannot create vipatch.txt. Rotating saves OFF");
+        notify("Cannot create vipatch.txt. Timer and quick saves OFF");
         return;
     }
     char b[256]; int seen[48] = {0}, lastnl = 1, seen_lang = 0;
@@ -220,7 +221,7 @@ static void load_config(int n) {
         char *eq = strchr(b, '=');
         if (b[0] == '#') continue;
         if (!eq) {
-            if (!strncasecmp(rs_space(b), "Rotating save", 13)) rs.invalid = 1;
+            if (rs_save_key(rs_space(b))) rs.invalid = 1;
             continue;
         }
         *eq = 0;
@@ -247,25 +248,29 @@ static void load_config(int n) {
     /* Short read, embedded NUL or file resized during the read. Do not append
      * defaults to a file that may still be in the middle of an upload. */
     if (read_error || !bytes || bytes != expected || bytes != file_size(CFG)) {
-        notify("Incomplete vipatch.txt. Rotating saves OFF");
+        notify("Incomplete vipatch.txt. Timer and quick saves OFF");
         return;
     }
-    if (!rs.seen && !rs.invalid) {
-        /* Upgrade only files that predate rotation. Never enable a timer if
-         * the corresponding settings could not be saved. */
+    int valid_saves = rs_config_apply(&rs, &g_rs);
+    if (valid_saves && !(rs.seen & CFG_QUICK)) {
+        /* Append only missing groups, after validating the old configuration. */
         f = fopen(CFG, "a");
         if (f) {
             if (!lastnl) { fputc('\n', f); lastnl = 1; }
-            rs_defaults(f);
+            if (!rs.seen) rs_defaults(f);
+            else rs_quick_defaults(f, &g_rs);
             int failed = ferror(f);
-            if (fclose(f) || failed) rs.invalid = 1;
-        } else rs.invalid = 1;
+            if (fclose(f) || failed) valid_saves = 0;
+        } else valid_saves = 0;
     }
-    if (!rs_config_apply(&rs, &g_rs))
-        notify("Rotating saves OFF: check the rotating save settings in vipatch.txt");
-    else if (g_rs.enabled)
-        lg("Rotating saves configured: slots %u-%u, interval %u sec, debug %u",
-           g_rs.first + 1, g_rs.last + 1, rs_interval_seconds(&g_rs), g_rs.debug);
+    if (!valid_saves) {
+        g_rs = (struct RS){0};
+        notify("存档插件已停用，请检查配置和槽位是否重叠");
+    } else {
+        lg("Rotating saves=%u, slots %u-%u, interval %u sec. Quick save=%u, slots %u-%u",
+           !!(g_rs.enabled & RS_TIMER), g_rs.first + 1, g_rs.last + 1, rs_interval_seconds(&g_rs),
+           !!(g_rs.enabled & RS_QUICK), g_rs.quick_first + 1, g_rs.quick_last + 1);
+    }
     if (!seen_lang && (f = fopen(CFG, "a"))) {                            /* config from an older payload: add the Language line */
         if (!lastnl) { fputc('\n', f); lastnl = 1; }
         fprintf(f, "Language=auto\n");
@@ -2930,7 +2935,7 @@ static void npc_events(void) {
         g_npc_ev++;
         if (e[0] != g_npc_ev) continue;
         if (e[1] >= RS_QUEUED && e[1] <= RS_PAUSED) {
-            if (e[1] == RS_SAVED && !rs_io_error) rs_persist();
+            if (e[1] == RS_SAVED) rs_persist();
             rs_event(e);
             continue;
         }

@@ -2,6 +2,7 @@
 #define RS_DIR DIR_                          /* /data/vi-patch, like vipatch.txt */
 #define RS_LOG RS_DIR "/rotsave.log"
 #define RS_NEXT RS_DIR "/rotsave.next"
+#define QS_NEXT RS_DIR "/quicksave.next"
 #define RS_SITE 0x658FBD2u   /* payload only: game text is execute-only */
 static int rs_error, rs_io_error;
 static void rs_verify(unsigned generation);
@@ -23,60 +24,80 @@ static void rs_message(int show, const char *fmt, ...) {
 }
 
 static void rs_event(const uint32_t *e) {
-    unsigned slot = e[2] + 1;
+    unsigned slot = (e[2] & ~RS_QUICK_EVENT) + 1;
+    int quick = !!(e[2] & RS_QUICK_EVENT);
+    if (slot > 15) return;
+    if (g_rs.debug)
+        rs_message(0, "%s request %u, slot %u, event %u", quick ? "quick" : "timer", e[3], slot, e[1]);
     switch (e[1]) {
-    case RS_VERIFY: rs_verify(e[3]); break;
-    case RS_NO_VERIFY: rs_message(1, "No verification for slot %u. Save not requested", slot); break;
-    case RS_QUEUED: rs_message(0, "Request %u queued for slot %u", e[3], slot); break;
-    case RS_STARTED: rs_message(0, "Request %u started in manual slot %u", e[3], slot); break;
-    case RS_WRITE: rs_message(0, "Request %u writing slot %u", e[3], slot); break;
-    case RS_SAVED: rs_message(g_rs.debug, "Saved to slot %u", slot); break;
-    case RS_OFF: rs_message(1, "Enable autosave in game settings to use rotating saves"); break;
-    case RS_BUSY: rs_message(g_rs.debug, "Cannot save: save system busy"); break;
-    case RS_UNSAFE: rs_message(g_rs.debug, "Cannot save: player not ready"); break;
-    case RS_REJECTED: rs_message(1, "Save request rejected for slot %u", slot); break;
-    case RS_LOST: rs_message(1, "Save to slot %u did not start", slot); break;
-    case RS_QUEUE_DELAY: rs_message(g_rs.debug, "Slot %u request expired. Waiting for game queue", slot); break;
-    case RS_TIMEOUT: rs_message(1, "Expired request for slot %u cleared", slot); break;
-    case RS_WRITE_DELAY: rs_message(g_rs.debug, "Still waiting for slot %u. No retries until resolved", slot); break;
-    case RS_FAILED: rs_message(1, "Game failed to save to slot %u", slot); break;
-    case RS_UNCONFIRMED:
-    case RS_PAUSED: rs_message(1, "Slot %u unconfirmed. Rotation paused. Check saves and restart game", slot); break;
+    case RS_VERIFY:
+        rs_verify(e[3]);
+        if (quick && rs_error) rs_message(1, "当前无法存档，请检查存档插件");
+        break;
+    case RS_QUEUED: case RS_STARTED: case RS_WRITE: break;
+    case RS_SAVED:
+        if (quick) rs_message(1, "快捷存档成功（槽位 %u）", slot);
+        else rs_message(0, "Saved to slot %u", slot);
+        break;
+    case RS_OFF: rs_message(quick, "当前无法存档，请在游戏设置中开启自动存档"); break;
+    case RS_BUSY: rs_message(quick, "正在存档，请稍候"); break;
+    case RS_UNSAFE: case RS_REJECTED: rs_message(quick, "当前无法存档"); break;
+    case RS_NO_VERIFY: case RS_LOST: case RS_TIMEOUT: case RS_FAILED:
+        rs_message(quick, "存档失败，请重试（槽位 %u）", slot);
+        break;
+    case RS_QUEUE_DELAY: case RS_WRITE_DELAY:
+        rs_message(0, "Still waiting for slot %u, no retry until resolved", slot);
+        break;
+    case RS_UNCONFIRMED: case RS_PAUSED:
+        rs_message(quick, "存档结果未确认，已暂停写入，请检查存档后重启游戏");
+        break;
     }
 }
 
-static unsigned rs_next(void) {
-    unsigned next = g_rs.first;
-    FILE *f = fopen(RS_NEXT, "r");
+static unsigned rs_next(const char *path, unsigned first, unsigned last) {
+    unsigned next = first;
+    FILE *f = fopen(path, "r");
     if (f) {
         char buf[32], *end;
         if (fgets(buf, sizeof buf, f)) {
             long n = strtol(buf, &end, 10);
             if ((!*end || *end == '\n') && n >= 1 && n <= 15 &&
-                (unsigned)n > g_rs.first && (unsigned)n <= g_rs.last + 1) next = n - 1;
+                (unsigned)n > first && (unsigned)n <= last + 1) next = n - 1;
         }
         fclose(f);
     }
     return next;
 }
 
-/* Acknowledge the generation, not the NS event: ring overflow or a replacement
- * payload must not lose a successful advance. Retry disk errors once a second. */
-static void rs_persist(void) {
-    struct RS s;
-    if (phys_rw(g_base + RS_STATE, &s, sizeof s, 0) || s.completed == s.persisted ||
-        s.slot > 14 || s.stage) return;
+/* Acknowledge each cursor separately. A quick save and a timer save can both
+ * complete between polls, and an I/O failure on one must not lose the other. */
+static void rs_store_cursor(const char *path, const char *tmp, unsigned channel, unsigned slot,
+                            unsigned completed, unsigned persisted, size_t ack) {
+    if (completed == persisted || slot > 14) return;
     mkdir(RS_DIR, 0777);
-    FILE *f = fopen(RS_NEXT ".tmp", "w");
-    int ok = f && fprintf(f, "%u\n", s.slot + 1) > 0;
+    FILE *f = fopen(tmp, "w");
+    int ok = f && fprintf(f, "%u\n", slot + 1) > 0;
     if (f && fclose(f)) ok = 0;
-    if (!ok || rename(RS_NEXT ".tmp", RS_NEXT)) {
-        if (!rs_io_error) rs_message(1, "Could not remember next save slot");
-        rs_io_error = 1;
+    if (!ok || rename(tmp, path)) {
+        if (!(rs_io_error & channel)) rs_message(0, "Could not remember next slot in %s", path);
+        rs_io_error |= channel;
         return;
     }
-    rs_io_error = 0;
-    phys_rw(g_base + RS_STATE + offsetof(struct RS, persisted), &s.completed, 4, 1);
+    rs_io_error &= ~channel;
+    phys_rw(g_base + RS_STATE + ack, &completed, 4, 1);
+}
+
+static int rs_pending(const struct RS *s) {
+    return s->completed != s->persisted || s->quick_completed != s->quick_persisted;
+}
+
+static void rs_persist(void) {
+    struct RS s;
+    if (phys_rw(g_base + RS_STATE, &s, sizeof s, 0) || s.stage || !rs_pending(&s)) return;
+    rs_store_cursor(RS_NEXT, RS_NEXT ".tmp", RS_TIMER, s.slot, s.completed, s.persisted,
+                    offsetof(struct RS, persisted));
+    rs_store_cursor(QS_NEXT, QS_NEXT ".tmp", RS_QUICK, s.quick_slot, s.quick_completed,
+                    s.quick_persisted, offsetof(struct RS, quick_persisted));
 }
 
 /* Only change the first five bytes, inside the aligned qword at site - 2.
@@ -100,7 +121,7 @@ static int rs_site(int want) {
 }
 
 static void rs_fail(void) {
-    if (!rs_error) rs_message(1, "Rotating saves unavailable: hook or state mismatch");
+    if (!rs_error) rs_message(0, "Saves unavailable: hook or state mismatch");
     rs_error = 1;
 }
 
@@ -120,15 +141,16 @@ static int rs_prepare(int replacing) {
     unsigned zero = 0, busy;
     if (phys_rw(g_base + RS_STATE, &s, sizeof s, 0)) return 0;
     if (!s.enabled && !s.stage && !replacing && rs_site(RS_UNKNOWN) != RS_HOOKED) return 1;
-    if (!replacing && g_rs.enabled && s.enabled && s.first == g_rs.first &&
+    if (!replacing && g_rs.enabled && s.enabled == g_rs.enabled && s.first == g_rs.first &&
+        s.quick_first == g_rs.quick_first && s.quick_last == g_rs.quick_last &&
         s.last == g_rs.last && s.minutes == g_rs.minutes && s.seconds == g_rs.seconds &&
         rs_site(RS_UNKNOWN) == RS_HOOKED) return 1;
     if (phys_rw(g_base + RS_STATE, &zero, 4, 1) ||
         phys_rw(g_base + NPC_S + 0x14, &busy, 4, 0) || busy ||
         phys_rw(g_base + RS_STATE, &s, sizeof s, 0) || s.stage) return 0;
-    if (s.completed != s.persisted) {
+    if (rs_pending(&s)) {
         rs_persist();
-        if (phys_rw(g_base + RS_STATE, &s, sizeof s, 0) || s.completed != s.persisted) return 0;
+        if (phys_rw(g_base + RS_STATE, &s, sizeof s, 0) || rs_pending(&s)) return 0;
     }
     if (rs_site(RS_UNKNOWN) == RS_HOOKED) {
         if (rs_site(RS_ORIGINAL) != RS_ORIGINAL) return 0;
@@ -144,10 +166,13 @@ static void rs_attach(void) {
     if (s.enabled && rs_site(RS_UNKNOWN) == RS_HOOKED) return;
     s = g_rs;
     s.enabled = 0;
-    s.slot = rs_next();
+    s.slot = rs_next(RS_NEXT, s.first, s.last);
+    s.quick_slot = rs_next(QS_NEXT, s.quick_first, s.quick_last);
     if (phys_rw(g_base + RS_STATE, &s, sizeof s, 1) || rs_site(RS_HOOKED) != RS_HOOKED ||
         phys_rw(g_base + RS_STATE, &g_rs.enabled, 4, 1)) { rs_fail(); return; }
-    rs_message(g_rs.debug, "Rotating saves ready: slots %u-%u, next %u, interval %u %s",
-               s.first + 1, s.last + 1, s.slot + 1, s.seconds ? s.seconds : s.minutes,
-               s.seconds ? "sec" : "min");
+    if (g_rs.enabled & RS_TIMER)
+        rs_message(0, "Rotating saves ready: slots %u-%u, next %u, interval %u sec",
+                   s.first + 1, s.last + 1, s.slot + 1, rs_interval_seconds(&g_rs));
+    if (g_rs.enabled & RS_QUICK)
+        rs_message(0, "Quick save ready: slots %u-%u, next %u", s.quick_first + 1, s.quick_last + 1, s.quick_slot + 1);
 }
