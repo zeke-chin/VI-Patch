@@ -1,0 +1,111 @@
+/* Host test. Only the simulated controller and temporary files are touched. */
+#include <assert.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "../rotsave_config.h"
+
+#define DIR_ "."
+#define RS_ENTRY 0u
+#define NPC_S 0u
+static struct RS g_rs, live;
+static uint64_t g_base;
+static unsigned char site[9];
+static int fail_ack, notices;
+typedef struct { char msg[256]; } notify_t;
+static int64_t now_ms(void) { return 0; }
+static long file_size(const char *p) { (void)p; return 0; }
+static void sceKernelSendNotificationRequest(int a, notify_t *n, size_t b, int c) {
+    (void)a; (void)b; (void)c;
+    assert(n->msg[0]);
+    ++notices;
+}
+static int phys_rw(uint64_t offset, void *buf, size_t len, int write);
+#include "../rotsave.h"
+
+static int phys_rw(uint64_t offset, void *buf, size_t len, int write) {
+    void *p;
+    if (offset == RS_SITE - 2 && len <= sizeof site) p = site;
+    else {
+        assert(offset >= RS_STATE && offset + len <= RS_STATE + sizeof live);
+        if (fail_ack && write && offset == RS_STATE + offsetof(struct RS, verified)) return -1;
+        p = (unsigned char *)&live + (offset - RS_STATE);
+    }
+    if (write) memcpy(p, buf, len);
+    else memcpy(buf, p, len);
+    return 0;
+}
+
+static void check(const char *on, const char *slots, const char *minutes, int duplicate, int valid) {
+    struct rs_config c = {0};
+    if (on) assert(rs_config_key(&c, "Rotating saves", on));
+    if (slots) assert(rs_config_key(&c, "Rotating save slots", slots));
+    if (minutes) assert(rs_config_key(&c, "Rotating save minutes", minutes));
+    if (duplicate) assert(rs_config_key(&c, "ROTATING SAVE SLOTS", "11-15"));
+    assert(!rs_config_key(&c, "Language", "auto"));
+    g_rs.enabled = 1;
+    assert(rs_config_apply(&c, &g_rs) == valid);
+    if (!valid) assert(!g_rs.enabled);
+}
+
+int main(void) {
+    char dir[] = "/tmp/rs-payload.XXXXXX";
+    assert(mkdtemp(dir) && !chdir(dir));
+    FILE *f = fopen("defaults", "w");
+    assert(f);
+    rs_defaults(f);
+    assert(!fclose(f));
+    check(NULL, NULL, NULL, 0, 1);
+    assert(!g_rs.enabled);
+    check("1", NULL, NULL, 0, 0);
+    check("1", "11-11", NULL, 0, 0);
+    check("1", NULL, "0", 0, 0);
+    check("1", "11-11", "0", 1, 0);
+    check("2", "11-11", "0", 0, 0);
+    const char *bad_ranges[] = {"11", "", "11-11 # test", "11-", "-1-1", "0-1",
+                                "12-11", "11-16", "11-11-12", "11-99999999999999"};
+    for (size_t i = 0; i < sizeof bad_ranges / sizeof *bad_ranges; i++)
+        check("1", bad_ranges[i], "0", 0, 0);
+    const char *bad_times[] = {"", "-1", "5m", "0 # test", "1441", "0.5"};
+    for (size_t i = 0; i < sizeof bad_times / sizeof *bad_times; i++)
+        check("1", "11-11", bad_times[i], 0, 0);
+    check("1", "1-15", "1440", 0, 1);
+    assert(g_rs.first == 0 && g_rs.last == 14 && g_rs.minutes == 1440);
+    check("0", "11-15", "5", 0, 1);
+    assert(!g_rs.enabled);
+    check("1\r\n", " 11 - 11 \r\n", "\t0\n", 0, 1);
+    assert(g_rs.enabled && g_rs.first == 10 && g_rs.last == 10 && !g_rs.minutes);
+    f = fopen(RS_NEXT, "w");
+    assert(f && fprintf(f, "14\n") > 0 && !fclose(f));
+    assert(rs_next() == 10);
+    /* The payload is the only verifier. It must reject a missing site and
+     * failed acknowledgements, and return the correct request ID on success. */
+    uint32_t event[] = {1, RS_VERIFY, 10, 42};
+    live.enabled = 1;
+    rs_event(event);
+    assert(!live.verified && !live.enabled && rs_error && notices == 1);
+    rs_error = 0;
+    unsigned char original[] = {0,0,0x48,0x8d,0x3d,0x57,0x56,0xab,0x05};
+    memcpy(site, original, sizeof site);
+    assert(rs_prepare(0));
+    rs_attach();
+    assert(live.enabled && live.slot == 10 && !live.minutes && !live.verified);
+    rs_event(event);
+    assert(live.verified == 42 && live.enabled && !rs_error);
+    live.completed = 42;
+    rs_persist();
+    assert(live.persisted == 42);
+    check("1", "11-15", "5", 0, 1);
+    assert(rs_next() == 10);
+    fail_ack = 1;
+    event[3]++;
+    rs_event(event);
+    assert(live.verified == 42 && !live.enabled && rs_error);
+    assert(!unlink("defaults") && !unlink(RS_LOG) && !unlink(RS_NEXT));
+    assert(!chdir("/") && !rmdir(dir));
+    puts("rotating saves payload: OK");
+}

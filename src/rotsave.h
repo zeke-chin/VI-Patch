@@ -2,7 +2,9 @@
 #define RS_DIR DIR_                          /* /data/vi-patch, like vipatch.txt */
 #define RS_LOG RS_DIR "/rotsave.log"
 #define RS_NEXT RS_DIR "/rotsave.next"
+#define RS_SITE 0x658FBD2u   /* payload only: game text is execute-only */
 static int rs_error, rs_io_error;
+static void rs_verify(unsigned generation);
 
 static void rs_message(int show, const char *fmt, ...) {
     notify_t n = {0};
@@ -23,6 +25,8 @@ static void rs_message(int show, const char *fmt, ...) {
 static void rs_event(const uint32_t *e) {
     unsigned slot = e[2] + 1;
     switch (e[1]) {
+    case RS_VERIFY: rs_verify(e[3]); break;
+    case RS_NO_VERIFY: rs_message(1, "No verification for slot %u. Save not requested", slot); break;
     case RS_QUEUED: rs_message(0, "Request %u queued for slot %u", e[3], slot); break;
     case RS_STARTED: rs_message(0, "Request %u started in manual slot %u", e[3], slot); break;
     case RS_WRITE: rs_message(0, "Request %u writing slot %u", e[3], slot); break;
@@ -32,9 +36,12 @@ static void rs_event(const uint32_t *e) {
     case RS_UNSAFE: rs_message(1, "Cannot save: player not ready"); break;
     case RS_REJECTED: rs_message(1, "Save request rejected for slot %u", slot); break;
     case RS_LOST: rs_message(1, "Save to slot %u did not start", slot); break;
-    case RS_TIMEOUT: rs_message(1, "Save to slot %u timed out", slot); break;
+    case RS_QUEUE_DELAY: rs_message(1, "Slot %u request expired. Waiting for game queue", slot); break;
+    case RS_TIMEOUT: rs_message(1, "Expired request for slot %u cleared", slot); break;
+    case RS_WRITE_DELAY: rs_message(1, "Still waiting for slot %u. No retries until resolved", slot); break;
     case RS_FAILED: rs_message(1, "Game failed to save to slot %u", slot); break;
-    case RS_UNCONFIRMED: rs_message(1, "Could not confirm write to slot %u", slot); break;
+    case RS_UNCONFIRMED:
+    case RS_PAUSED: rs_message(1, "Slot %u unconfirmed. Rotation paused. Check saves and restart game", slot); break;
     }
 }
 
@@ -97,6 +104,16 @@ static void rs_fail(void) {
     rs_error = 1;
 }
 
+static void rs_verify(unsigned generation) {
+    if (!g_rs.enabled || rs_error) return;
+    if (rs_site(RS_UNKNOWN) != RS_HOOKED ||
+        phys_rw(g_base + RS_STATE + offsetof(struct RS, verified), &generation, sizeof generation, 1)) {
+        unsigned zero = 0;
+        phys_rw(g_base + RS_STATE, &zero, sizeof zero, 1);
+        rs_fail();
+    }
+}
+
 /* Stop new requests first. A pending request still needs BOTH hooks until idle. */
 static int rs_prepare(int replacing) {
     struct RS s;
@@ -129,5 +146,5 @@ static void rs_attach(void) {
     s.slot = rs_next();
     if (phys_rw(g_base + RS_STATE, &s, sizeof s, 1) || rs_site(RS_HOOKED) != RS_HOOKED ||
         phys_rw(g_base + RS_STATE, &g_rs.enabled, 4, 1)) { rs_fail(); return; }
-    rs_message(0, "Ready: slots %u-%u, next %u, interval %u min", s.first + 1, s.last + 1, s.slot + 1, s.minutes);
+    rs_message(1, "Rotating saves r2 ready: slots %u-%u, next %u, interval %u min", s.first + 1, s.last + 1, s.slot + 1, s.minutes);
 }

@@ -176,16 +176,22 @@ Rotating save slots=11-15
 Rotating save minutes=5
 ```
 
-Press **L3 + D-pad Down** to save now. A confirmed save advances to the next slot, wraps after the last
-and restarts the timer. Set minutes to `0` for hotkey only. Use a range within 1-15 (e.g. `11-11` for a
-single test slot); invalid ranges revert to 11-15, invalid minutes outside 0-1440 revert to 5.
-These are physical slot numbers, not positions in a list sorted by date. Normal autosaves keep their own slot.
+Press **L3 + D-pad Down** to request a save. A confirmed save advances to the next slot, wraps after
+the last and restarts the timer. Slots use physical numbers 1–15, independent of menu sorting. Enter
+each setting exactly once. Use 0 or 1 for the switch, a start-end range for slots and 0–1440 whole
+minutes. Put comments on separate lines. Incomplete, duplicate or invalid settings disable rotation.
 
-Timed saves wait for safe play conditions. The hotkey skips some checks, including wanted level.
-Avoid missions, cutscenes and character switches: progress from these states may not reload correctly.
-Test loading a disposable save before enabling the timer. The next slot and diagnostic log are in
-`/data/vi-patch/rotsave.next` and `/data/vi-patch/rotsave.log`. An unconfirmed write may still have reached disk;
-check the load menu before retrying.
+For the first test, reserve a disposable slot and set the range to `11-11` (if slot 11 is disposable)
+and minutes to `0` (hotkey only). Start a fresh game process and check the **Rotating saves r2 ready**
+notification for the selected range, next slot and interval. In free roam, use the hotkey once. Load
+that save from the game menu and check again after a normal restart before enabling timed saves.
+Both triggers check player safety before and after the payload confirms readiness. Avoid missions,
+cutscenes and character switches during testing.
+
+If verification takes over 3 seconds, no save is requested. A queued request expires after 60 seconds.
+Once a write starts, a 120-second warning leaves it pending until the game finishes. A write that
+cannot be confirmed pauses rotation for the session. Inspect the slot before restarting the game.
+The next slot and diagnostic log are in `/data/vi-patch/rotsave.next` and `/data/vi-patch/rotsave.log`.
 
 ### Payload Manager
 

@@ -151,43 +151,21 @@ static int phys_rw(uint64_t va, void *buf, size_t len, int wr) {
 #define CFG DIR_ "/vipatch.txt"
 static int g_on[48];
 static struct RS g_rs;
-static const char *const rs_keys[] = { "Rotating saves", "Rotating save slots", "Rotating save minutes" };
-static void rs_defaults(FILE *f, unsigned seen) {
-    static const char *const values[] = { "0", "11-15", "5" };
-    for (int i = 0; i < 3; i++)
-        if (!(seen & (1u << i))) fprintf(f, "%s=%s\n", rs_keys[i], values[i]);
-}
-static unsigned rs_config(const char *key, char *value) {
-    int i = 0;
-    while (i < 3 && strcasecmp(key, rs_keys[i])) i++;
-    if (i == 3) return 0;
-    char *end;
-    long a = strtol(value, &end, 10);
-    int ok = end != value;
-    long b = 0;
-    if (i == 1) {
-        while (*end == ' ' || *end == '\t') end++;
-        if (*end == '-') b = strtol(end + 1, &end, 10);
-    }
-    while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
-    ok = ok && !*end;
-    if (i == 0) g_rs.enabled = ok && a == 1;
-    if (i == 1) {
-        ok = ok && a >= 1 && a <= b && b <= 15;
-        g_rs.first = ok ? a - 1 : 10;
-        g_rs.last = ok ? b - 1 : 14;
-    }
-    if (i == 2) g_rs.minutes = ok && a >= 0 && a <= 1440 ? a : 5;
-    return 1u << i;
-}
+#include "rotsave_config.h"
+static long file_size(const char *p) { struct stat st; return stat(p, &st) ? 0 : (long)st.st_size; }
 static char g_lang[24] = "auto";   /* Language=auto | en | <code>: menu text from /data/vi-patch/lang/<code>.txt (lang.h) */
 static void load_config(int n) {
-    unsigned rs_seen = 0;
-    g_rs = (struct RS){ .first = 10, .last = 14, .minutes = 5 };
+    struct rs_config rs = {0};
+    g_rs = (struct RS){0};
     for (int i = 0; i < n; i++) g_on[i] = GROUPS[i].def;
     snprintf(g_lang, sizeof g_lang, "auto");
     FILE *f = fopen(CFG, "r");
     if (!f) {
+        struct stat st;
+        if (!stat(CFG, &st)) {
+            notify("Cannot read vipatch.txt. Rotating saves OFF");
+            return;
+        }
         f = fopen(CFG, "w");
         if (f) {
             fprintf(f, "# VI-Patch Payload " VERSION ": 1 = on, 0 = off. Edit over FTP; it is read again\n"
@@ -199,6 +177,7 @@ static void load_config(int n) {
                        "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
                        "# NPC no clothing: R3 + D-pad Up near a person: clothes off, again: back on. L3 + D-pad Up: everyone within 30 m.\n"
                        "# Rotating saves: L3 + D-pad Down. Overwrites manual slots (1-15). Minutes 0 = hotkey only.\n"
+                       "# Keep all three rotating save settings once each. No inline comments. Use 11-11 for slot 11 only.\n"
                        "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
@@ -208,7 +187,7 @@ static void load_config(int n) {
                        "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
                        "# Language: menu text from /data/vi-patch/lang/<code>.txt (auto = console language, en = English).\n\n");
             fprintf(f, "Language=auto\n");
-            rs_defaults(f, 0);
+            rs_defaults(f);
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }
@@ -216,17 +195,27 @@ static void load_config(int n) {
         return;
     }
     char b[256]; int seen[48] = {0}, lastnl = 1, seen_lang = 0;
+    long expected = file_size(CFG), bytes = 0;
     while (fgets(b, sizeof b, f)) {
         size_t bl = strlen(b); lastnl = bl && b[bl - 1] == '\n';
+        bytes += (long)bl;
+        if (!lastnl && bl == sizeof b - 1) {
+            /* Never parse a line fragment as a second setting. */
+            if (b[0] != '#') rs.invalid = 1;
+            while (!lastnl && fgets(b, sizeof b, f)) {
+                bl = strlen(b); lastnl = bl && b[bl - 1] == '\n';
+                bytes += (long)bl;
+            }
+            continue;
+        }
         char *eq = strchr(b, '=');
         if (b[0] == '#' || !eq) continue;
         *eq = 0;
-        char *k = b, *e = eq - 1;
+        char *k = b, *e = eq;
         while (*k == ' ' || *k == '\t') k++;
-        while (e >= k && (*e == ' ' || *e == '\t')) *e-- = 0;
+        while (e > k && (e[-1] == ' ' || e[-1] == '\t')) *--e = 0;
         int i;
-        unsigned rk = rs_config(k, eq + 1);
-        if (rk) { rs_seen |= rk; continue; }
+        if (rs_config_key(&rs, k, eq + 1)) continue;
         if (!strcasecmp(k, "Language")) {                               /* not a patch: the menu language (lang.h) */
             char *v = eq + 1, *z;
             while (*v == ' ' || *v == '\t') v++;
@@ -241,15 +230,23 @@ static void load_config(int n) {
         if (i == n) lg("config: unknown patch '%s'", k);
     }
     fclose(f);
+    /* Short read, embedded NUL or file resized during the read. Do not append
+     * defaults to a file that may still be in the middle of an upload. */
+    if (bytes != expected || bytes != file_size(CFG)) {
+        notify("Incomplete vipatch.txt. Rotating saves OFF");
+        return;
+    }
+    if (!rs_config_apply(&rs, &g_rs))
+        notify("Rotating saves OFF: check all three settings in vipatch.txt (one each, no inline comments)");
     if (!seen_lang && (f = fopen(CFG, "a"))) {                            /* config from an older payload: add the Language line */
         if (!lastnl) { fputc('\n', f); lastnl = 1; }
         fprintf(f, "Language=auto\n");
         fclose(f);
         lg("config: added 'Language=auto'");
     }
-    if (rs_seen != 7 && (f = fopen(CFG, "a"))) {
+    if (!rs.seen && !rs.invalid && (f = fopen(CFG, "a"))) {
         if (!lastnl) { fputc('\n', f); lastnl = 1; }
-        rs_defaults(f, rs_seen);
+        rs_defaults(f);
         fclose(f);
     }
     /* a newer payload has patches the file does not list yet: add them with their default */
@@ -1417,7 +1414,6 @@ static void radvol_tick(void) {
     else notify("Radio volume %u%%", v * 10);
     lg("Radio Volume row: set %u (%u %%)%s", v, v * 10, run ? ", sent to the player" : ", player not running (radio.txt only)");
 }
-static long file_size(const char *p) { struct stat st; return stat(p, &st) ? 0 : (long)st.st_size; }
 static int rc_rd(uint64_t a, void *v, size_t n) { return kernel_proc_copyout(g_pid, (intptr_t)a, v, n); }
 static int rc_wr(uint64_t a, const void *v, size_t n) {
     uint8_t chk[0x18];
@@ -2881,7 +2877,7 @@ static void npc_events(void) {
         if (phys_rw(g_base + NPC_S + 0x60 + (g_npc_ev % 16) * 16, e, 16, 0)) return;
         g_npc_ev++;
         if (e[0] != g_npc_ev) continue;
-        if (e[1] >= RS_QUEUED && e[1] <= RS_UNCONFIRMED) {
+        if (e[1] >= RS_QUEUED && e[1] <= RS_PAUSED) {
             if (e[1] == RS_SAVED && !rs_io_error) rs_persist();
             rs_event(e);
             continue;
