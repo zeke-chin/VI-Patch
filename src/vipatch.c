@@ -12,7 +12,7 @@
  * plus the frame-time floor fix. Research: HSgod's ps5-fpsunlocker-gta6 (offsets and how the cap works).
  * Code writes go through the game's page tables and the kernel direct map (code pages are not writable otherwise).
  *
- * LPZ 2.0 owns the view hooks. This build has no VI-Patch FOV group.
+ * FOV scales the active view independently of the First person shortcut. Ultrawide takes priority.
  */
 #include <dirent.h>
 #include <signal.h>
@@ -180,7 +180,7 @@ static void load_config(int n) {
                        "#   R3 + D-pad Left = First person, Up = Freecam, Down = Gyro aim on / off.\n"
                        "# Radio on Custom: in the wheel R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
                        "# Gyro aim: R3 + D-pad Down or VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
-                       "# FOV is disabled for LPZ 2.0. FOV=1 is ignored.\n"
+                       "# FOV=1 enables the VI-PATCH first-person FOV row and third-person fov.txt. Use FOV=0 with LPZ XRS.\n"
                        "# Rotating saves overwrite manual slots 11-15 every 5 minutes by default. L3 + D-pad Down saves now.\n"
                        "# Set Rotating saves=0 to disable. Minutes 0 = hotkey only. Set Rotating save debug=1 for popups.\n"
                        "# For testing replace Rotating save minutes with Rotating save seconds (5-86400). Never set both.\n"
@@ -236,10 +236,6 @@ static void load_config(int n) {
             *z = 0;
             snprintf(g_lang, sizeof g_lang, "%s", *v ? v : "auto");
             seen_lang = 1;
-            continue;
-        }
-        if (!strcasecmp(k, "FOV")) {
-            if (atoi(eq + 1)) lg("config: FOV=1 ignored (LPZ 2.0 owns the view hooks)");
             continue;
         }
         if (!strcasecmp(k, "No Dynamic Gradient")) k = "No Dark Edges";   /* old name from 1.6 test builds */
@@ -672,14 +668,107 @@ static void tog_tick(void) {
         }
     }
 }
-/* LPZ XRS also uses the projection site. Accept only stock bytes or our complete
-   UW patch, including both aspect immediates and the second hook. */
+
+#define FOVCFG   DIR_ "/fov.txt"
+#define FOV_S    0xe7c7f80u     /* u32 percent, third person (0 = not set) */
+#define FOV_SFP  0xe7c7f88u     /* u32 percent, first person */
+#define FOV_MIN  30
+#define FOV_MAX  400
+static int fov_clamp(int v) { return v < FOV_MIN ? FOV_MIN : v > FOV_MAX ? FOV_MAX : v; }
+/* first-person percent for S+8, set by the VI-PATCH > Camera > "First Person FOV" row (fpfov_tick, FP-FOV-ROW.md).
+   100 = neutral: the cave leaves the game's own first-person FOV (Settings > Camera > First Person) as it is. */
+static int g_fp_pct = 100;
+static int fov_read_third(void) {
+    FILE *f = fopen(FOVCFG, "r");
+    if (!f) {
+        if ((f = fopen(FOVCFG, "wx"))) {
+            fprintf(f, "# VI-Patch third person FOV: percent of the normal view (100 = game), 30 to 400.\n"
+                       "# Save the file and the view changes within about a second while you play.\n"
+                       "# 100 = 80 deg wide, 120 = 90, 150 = 103, 200 = 118, 300 = 137, 400 = 147.\n"
+                       "# First person FOV: the game's own slider (Settings > Camera > First Person), and on top of it\n"
+                       "# Settings > VI-PATCH > Camera > First Person FOV (wider range).\n"
+                       "fov=100\n");
+            fclose(f);
+        }
+        return 100;
+    }
+    char b[128]; int t = 100;
+    while (fgets(b, sizeof b, f)) {
+        char *k = b; while (*k == ' ' || *k == '\t') k++;
+        if (*k == '#') continue;
+        if (keyis(k, "fov") && strchr(k, '=')) t = atoi(strchr(k, '=') + 1);
+    }
+    fclose(f);
+    return t <= 0 ? 100 : fov_clamp(t);
+}
+static int g_mem_t, g_mem_p;
+static int fov_write(int t, int p) {               /* two u32 writes + read back; 0 = ok */
+    uint32_t vt = (uint32_t)t, vp = (uint32_t)p, ct = 0, cp = 0;
+    int r = phys_rw(g_base + FOV_S, &vt, 4, 1) | phys_rw(g_base + FOV_SFP, &vp, 4, 1);
+    phys_rw(g_base + FOV_S, &ct, 4, 0); phys_rw(g_base + FOV_SFP, &cp, 4, 0);
+    if (r || ct != vt || cp != vp) { lg("FOV: write FAILED (rc %d, read back %u/%u)", r, ct, cp); return -1; }
+    g_mem_t = t; g_mem_p = p;
+    return 0;
+}
+/* ---- VI-PATCH > Camera > "First Person FOV" (own uint row 0..74, value u32 in our bss, the game never saves it; FP-FOV-ROW.md).
+   0 = Off: S+8 = 100, the FOV cave leaves the first-person view alone, only the game's own First Person > Field of View
+   setting counts. 1..74 -> 30 + 5*v percent (14 = 100 %, 35..400 %), the same mapping as the old third-person row.
+   The cave multiplies tan(FOV/2) of the FINAL first-person camera FOV, i.e. after the game applied its own slider, so the
+   two stack (game slider = base, row = zoom on top) and nobody writes the other's value: they cannot fight.
+   The value is kept in /data/vi-patch/fpfovrow.txt (no file = 0 = Off) and put back into the row at first sight. */
+#define FPFOV_MAX  74u
+#define FPFOV_FILE DIR_ "/fpfovrow.txt"
+#define GAME_FPFOV     0x8ECu          /* settings obj+0x8EC: game's MO_FPS_FOV (uint 0..20, default 13), read only, for the log */
+#define GAME_FPFOV_VEH 0x8F0u          /* obj+0x8F0: MO_FPS_VEH_FOV (uint 0..20, default 10), read only */
+static int g_fpfov_last = -1;
+static uint32_t fpfov_saved(void) {
+    FILE *m = fopen(FPFOV_FILE, "r"); int s = 0;
+    if (m) { if (fscanf(m, "%d", &s) != 1) s = 0; fclose(m); }
+    return s < 0 || s > (int)FPFOV_MAX ? 0u : (uint32_t)s;
+}
+static void fpfov_save(uint32_t s) { FILE *m = fopen(FPFOV_FILE, "w"); if (m) { fprintf(m, "%u\n", s); fclose(m); } }
+static void fpfov_log(const char *what, uint32_t v) {
+    uint64_t obj = settings_obj(); uint32_t gf = 0xffffffffu, gv = 0xffffffffu;
+    if (obj) { phys_rw(obj + GAME_FPFOV, &gf, 4, 0); phys_rw(obj + GAME_FPFOV_VEH, &gv, 4, 0); }
+    if (v) lg("First person FOV row: %s %u -> %u%% on top of the game setting (game FP FOV %d, vehicle %d)", what, v, 30 + 5 * v, (int)gf, (int)gv);
+    else lg("First person FOV row: %s Off -> game setting only (game FP FOV %d, vehicle %d)", what, (int)gf, (int)gv);
+}
+static void fpfov_tick(void) {
+    if (!g_game || !row_here(OWNTOG_TITLE_9, joaat_l("vip_fp_fov"))) { g_fpfov_last = -1; g_fp_pct = 100; return; }
+    uint32_t v = 0;
+    if (g_fpfov_last < 0) {                                   /* first sight this launch: the saved value into the row */
+        v = fpfov_saved();
+        if (phys_rw(g_base + OWNTOG_VAL_9, &v, 4, 1)) return;
+        g_fpfov_last = (int)v; g_fp_pct = v ? (int)(30 + 5 * v) : 100;
+        fpfov_log("restored", v);
+        return;
+    }
+    if (phys_rw(g_base + OWNTOG_VAL_9, &v, 4, 0)) return;
+    if (v > FPFOV_MAX) { v = FPFOV_MAX; phys_rw(g_base + OWNTOG_VAL_9, &v, 4, 1); }
+    if ((int)v == g_fpfov_last) return;
+    g_fpfov_last = (int)v; g_fp_pct = v ? (int)(30 + 5 * v) : 100;
+    fpfov_save(v);
+    fpfov_log("set", v);
+}
+/* Only the complete view group may drive the two live FOV values. */
+static void fov_tick(void) {
+    int gi = cfg_index("FOV");
+    if (gi < 0 || !g_on[gi] || !g_game || lines_state(gV, 6) != S_DONE) return;
+    fpfov_tick();
+    int t = fov_read_third(), p = g_fp_pct;
+    if (t == g_mem_t && p == g_mem_p) return;
+    if (!fov_write(t, p)) lg("FOV: third person %d%%, first person %d%%", t, p);
+}
+
+/* LPZ XRS also uses the projection site. Accept only stock bytes or a complete
+   FOV or ultrawide patch from this build. */
 #define UW_CAVE  0x8F6A220u
 static const uint32_t UW_ASP[3] = { 0x3FE38E39u, 0x40155555u, 0x40638E39u };
 static int g_uw_last = -1;
 static int uw_state(void) {
     /* On switch-off we detach both sites but leave the inactive cave intact. */
-    if (lines_state(gW21 + 1, 2) == S_ORIG) {
+    if (lines_state(gW21 + 1, 2) == S_ORIG ||
+        (lines_state(gW21 + 2, 1) == S_ORIG && lines_state(gV, 6) == S_DONE)) {
         int cave = lines_state(gW21, 1);
         return (cave == S_ORIG || cave == S_DONE || lines_state(gW32, 1) == S_DONE) ? 0 : -1;
     }
@@ -693,16 +782,26 @@ static int uw_change(int cur, int want) {
     if (cur < 0 || want < 0 || want > 2 || uw_state() != cur) return -1;
     if (cur == want) return 0;
     if (!cur) {
-        /* Install the projection hook only if still original after writing the cave. */
+        /* A live FOV session keeps its other three sites. Neutralize both
+         * scales while the ultrawide projection is in use. */
         if (lines_state(to, 1) != S_DONE) {
             if (uw_state() != 0 || lines_write(to, 1, 1)) return -1;
         }
-        for (int i = 1; i < 3; i++)
-            if (lines_state(to + i, 1) != S_ORIG || lines_write(to + i, 1, 1)) return -1;
+        if (uw_state() != 0) return -1;
+        if (lines_state(gV, 6) == S_DONE) {
+            if (fov_write(100, 100) || lines_state(gV, 6) != S_DONE) return -1;
+        } else if (lines_state(to + 1, 1) != S_ORIG) return -1;
+        if (lines_write(to + 1, 1, 1)) return -1;
+        if (lines_state(to + 2, 1) != S_ORIG || lines_write(to + 2, 1, 1)) return -1;
     } else if (!want) {
         /* Keep the cave mapped: a rendering thread may still be executing it. */
-        if (lines_state(from + 1, 1) != S_DONE || lines_write(from + 1, 1, 0)) return -1;
+        int view = lines_state(gV, 5);
+        if (view != S_ORIG && view != S_DONE) return -1;
         if (lines_state(from + 2, 1) != S_DONE || lines_write(from + 2, 1, 0)) return -1;
+        if (lines_state(from + 1, 1) != S_DONE) return -1;
+        if (view == S_DONE) {
+            if (lines_state(gV, 5) != S_DONE || lines_write(gV + 5, 1, 1)) return -1;
+        } else if (lines_write(from + 1, 1, 0)) return -1;
     } else {
         uint32_t a = UW_ASP[want];
         if (phys_rw(g_base + UW_CAVE + 0x11, &a, 4, 1) ||
@@ -2756,6 +2855,7 @@ static void rows_tick(void) {
     vip_rows_tick(code_is(0x151bf25u, "e9d6e4a407cccc"));   /* Weather fix 3.3 site in place */
     tog_tick();
     uw_tick();
+    fov_tick();
     mb_tick();
     hz_tick();
     fc_tick();
@@ -2961,6 +3061,9 @@ static void game_loop(pid_t pid, uint64_t base) {
     cf_reset();
     g_npc_hook = 0; g_npc_warned = 0; g_npc_ev = 0;
     rs_error = rs_io_error = 0;
+    g_mem_t = g_mem_p = 0;
+    g_fpfov_last = -1;
+    g_fp_pct = 100;
     for (;;) {
         int64_t t0 = now_ms();
         if (find_gta() != g_pid) break;
@@ -3031,7 +3134,7 @@ static uint64_t patch_game(pid_t pid, int n) {
             if (!g_on[i] || in_own(g)) continue;
             st[i] = group_state_npc(base, g);
             /* A foreign projection hook is a conflict, not a reason to delay the menu by 60 s. */
-            if (st[i] == S_FAIL || (st[i] == S_MIXED && g->l != gW21 && g->l != gW32)) ready = 0;
+            if (st[i] == S_FAIL || (st[i] == S_MIXED && g->l != gW21 && g->l != gW32 && g->l != gV)) ready = 0;
         }
         if (ready) break;
         usleep(20000);
@@ -3039,6 +3142,10 @@ static uint64_t patch_game(pid_t pid, int n) {
     for (int i = 0; i < n; i++) {
         const struct pgroup *g = &GROUPS[i];
         if (!g_on[i]) continue;
+        if (g->l == gV && uw_state() != 0) {
+            lg("FOV: skipped (ultrawide or another projection in use)");
+            continue;
+        }
         if (in_own(g)) { lg("%s: later, once the game has started (own memory block)", g->name); later++; continue; }
         if (st[i] == S_ORIG) st[i] = group_state_npc(base, g);   /* re-check: an earlier patch may share these bytes */
         if (st[i] == S_DONE) { lg("%s: already in place", g->name); already++; continue; }

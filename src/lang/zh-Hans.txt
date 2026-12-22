@@ -33,7 +33,7 @@ vip_sec_start=游戏启动
 
 # --- 选项
 vip_ultrawide=超宽屏
-vip_ultrawide_desc=0 = 关，1 = 21:9，2 = 32:9。请将显示器设为拉伸或全宽。LPZ 已接管投影时，此项不可用。
+vip_ultrawide_desc=0 = 关，1 = 21:9，2 = 32:9。请将显示器设为拉伸或全宽。开启时暂停自定义视野。
 vip_skip_logos=跳过开场标志
 vip_skip_logos_desc=跳过游戏启动时的标志动画，下次启动游戏时生效。VI-Patch 新增。
 vip_uncensored=未删减内容
@@ -62,7 +62,7 @@ vip_time_of_day=游戏时间
 vip_time_of_day_desc=1-24 将时钟设为该整点，时间继续流逝。0 = 不修改时钟。VI-Patch 新增。
 vip_sec_camera=镜头
 vip_fp_fov=第一人称视野
-vip_fp_fov_desc=LPZ 2.0 兼容版已禁用此项。请在游戏设置的“镜头 > 第一人称 > 视野”中调整。
+vip_fp_fov_desc=0 沿用游戏设置。14 为原始视野，每级调整 5%，范围 35% 至 400%。需开启 FOV。
 vip_gyro=体感瞄准
 vip_gyro_desc=步行时按住 L2 并转动手柄瞄准（默认关闭）。第三人称/第一人称：选择生效的视角（第一人称在按 R3 机瞄时也生效）。灵敏度 10 = 1:1（1-30）。VI-Patch 新增。
 vip_gyro_tp=体感：第三人称

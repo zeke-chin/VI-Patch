@@ -1,23 +1,9 @@
-; Legacy view cave only. Never include in the LPZ-compatible payload.
-; GTA VI (PPSA38500 v01.002.001) "view cave" v2: FOV in percent (3rd / 1st person separate) + ultrawide letterbox.
-; Build: fov\build_fov.py (nasm in WSL, capstone checks). Read FOV.md. v1 (L3 + D-pad slider): fov\slider-v1\.
-;
-; Every view entry (XML "FOV ...", "Ultrawide N:9 (letterbox)" v0.4, payload group "FOV") writes the SAME cave
-; bytes (this cave + fov_fp.asm) and the SAME 4 hook bytes; XML entries add only their OWN data word. So they stack.
-;
-; Where the FOV value comes from (percent of tan(FOV/2); 100 = game value):
-;   S = RVA 0xE7C7F80 (bss tail page, zero at start; Weather 3.3 0xE7C7F00..07, ultrawide v0.3 0xE7C7F40..57)
-;     S+0x0 u32 pct   third person, written LIVE by the VI-Patch payload from /data/vi-patch/fov.txt (0 = not set)
-;     S+0x8 u32 pct   first person (view-mode controller +0x98 == 2, fov_fp.asm), from fov.txt (0 = not set)
-;   D = RVA 0x9EC9F00 (zero tail of the read-only segment, CAS-UPSCALE.md 2.3; XML 0x0A2C9F00), read only:
-;     D+0x0  float dK  = K - 1  ultrawide letterbox: tan(fovV/2) *= K   (K = 2160 / band rows)
-;     D+0x8  u32  pct  third-person preset of an XML "FOV nnn%" entry (0 = none)
-;     D+0x10 u32  pct  first-person preset of an XML "First person FOV nnn%" entry (0 = none)
-;   pct = S value if non-zero (payload), else D preset if non-zero, else 100. D+8/D+0x10 sit at the SAME distance
-;   from S+0/S+8 (DELTA), so one displacement reads the preset of the current view.
-; Result: fov' = 2*atan(tan(fov/2) * (1+dK) * pct/100). At a fixed aspect, scaling tan(fovV/2) scales tan(fovH/2)
-; by the same factor: an even "zoom out", proportions kept, nothing stretched. The payload clamps pct to 30..400;
-; fpatan keeps fov' < 180 for any value; inputs >= 160 deg are left alone.
+; GTA VI PPSA38500 01.002.001. Payload FOV scale, separate for third and first person.
+; Assemble with nasm -f bin fov.asm -o fov.bin (and fov_fp.asm separately).
+; The payload writes percentages at S_N and S_N + 8. Zero and 100 leave the view unchanged.
+; No XML letterbox or preset reads. That data area may contain unrelated code.
+; FOV' = 2*atan(tan(FOV/2) * pct/100), applied after the native camera settings.
+; The payload clamps pct to 30..400. Inputs >= 160 degrees are left alone.
 ;
 ; Hooks = the ultrawide v0.3 ones (ultrawide\uw_fov.asm, LIVE PROVEN; the slider build of this cave LIVE PROVEN
 ; 2026-11-28): C1 0xA7A35B viewport FOV, C2 0xA7A44C previous-frame FOV (TAA / motion stays consistent),
@@ -38,11 +24,14 @@ org CAVE
 
 %define G_ASPECT     0xE7BBB18
 %define G_DEBUGFLAGS 0xD826A14
-%define D_K          0x9EC9F00    ; caves:ignore (legacy only, outside payload)
-%define D_N          0x9EC9F08    ; caves:ignore (legacy only, outside payload)
+%define ASP_LO       0x3FDF0123
+%define ASP_RANGE    0x00091A2C
+%define FOV_MAX      0x43200000
+%define PI_360       0x3C0EFA35
+%define STEP         0x3C23D70A
+%define R360_PI      0x42E52EE1
 %define S_N          0xE7C7F80
 %define S_NFP        0xE7C7F88
-%define DELTA        (D_N - S_N)    ; S_N -> D_N and S_NFP -> D_NFP (D+0x10)
 %define ISFP         0x8F6BFA8      ; fov_fp.asm (second, small cave)
 
 %define RET_C1  0xA7A363
@@ -108,18 +97,13 @@ widen:  sub     ecx, ASP_LO
         lea     rax, [rel RVA(S_N)]
         call    RVA(ISFP)
         jne     .tp
-        add     rax, 8                  ; first person: S_NFP (preset D_NFP)
-.tp:    mov     ecx, [rax]              ; payload value
+        add     rax, 8                  ; first person: S_NFP
+.tp:    mov     ecx, [rax]
+        pop     rax
         test    ecx, ecx
-        jnz     .pc
-        mov     ecx, [rax+DELTA]        ; XML preset
-        jecxz   .z
-.pc:    sub     ecx, 100                ; n = pct - 100
-.z:     pop     rax
-        test    ecx, ecx
-        jnz     .go
-        cmp     dword [rel RVA(D_K)], 0
-        je      .r                      ; nothing on: the value stays bit-exact
+        jz      .r
+        sub     ecx, 100                ; n = pct - 100
+        jz      .r                      ; neutral is bit-exact
 .go:    sub     rsp, 8
         mov     [rsp+4], ecx            ; n
         mov     [rsp], eax
@@ -128,9 +112,6 @@ widen:  sub     ecx, ASP_LO
         fmul    dword [rsp]
         fptan                           ; st0 = 1, st1 = t
         fstp    st0
-        fld     st0
-        fmul    dword [rel RVA(D_K)]
-        faddp   st1, st0                ; t * (1 + dK)
         fld     st0
         fimul   dword [rsp+4]
         mov     dword [rsp], STEP       ; 0.01

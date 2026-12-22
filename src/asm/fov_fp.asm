@@ -1,7 +1,7 @@
 ; GTA VI (PPSA38500 v01.002.001) view cave part 2: isfp at RVA 0x8F6BFA8 (free tail of the last text page,
-; after fg4 0x8F6BA00..0x8F6BFA7, before the R segment 0x8F6C000). Called by fov.asm (nsel). Build: build_fov.py.
+; after fg4 0x8F6BA00..0x8F6BFA7, before the R segment 0x8F6C000). Called by fov.asm (widen). Build with nasm -f bin.
 ; ZF = 1 when the view-mode controller says FIRST PERSON (int +0x98 == 2; FIRSTPERSON.md, set by the game's own
-; toggle and by our "First person" patch R3 + D-pad Right). Keeps every GPR.
+; toggle and by our "First person" patch R3 + D-pad Left). Keeps every GPR.
 ; Registry walk (as the camera function at 0xA795B5, FIRSTPERSON.md "registry"): count u32 0xD827360, table u64
 ; 0xD827368, key 0x2b95ea5e, group g = 0x572bd4 & (count-1), group base = table + g*0x110, slot s key at
 ; +0x10+s*16, value at +0x18+s*16. Only the home group is scanned (16 slots) and the control bytes are not read

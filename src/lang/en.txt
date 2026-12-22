@@ -36,7 +36,7 @@ vip_sec_start=Game Start
 
 # --- rows
 vip_ultrawide=Ultrawide
-vip_ultrawide_desc=0 = Off, 1 = 21:9, 2 = 32:9. Set the monitor to stretch / full wide. Unavailable when LPZ owns the projection hook.
+vip_ultrawide_desc=0 = Off, 1 = 21:9, 2 = 32:9. Use stretch mode. Custom FOV pauses while ultrawide is on.
 vip_skip_logos=Skip Intro Logos
 vip_skip_logos_desc=Skips the logos when the game starts. Applies the next time you start the game.
 vip_uncensored=Uncensored
@@ -65,7 +65,7 @@ vip_time_of_day=Time of Day
 vip_time_of_day_desc=1-24 sets the clock to that hour; time keeps running. 0 = leave the clock alone.
 vip_sec_camera=Camera
 vip_fp_fov=First Person FOV
-vip_fp_fov_desc=Disabled for LPZ 2.0. Use Camera > First Person > Field of View in the game settings.
+vip_fp_fov_desc=0 uses the game setting. 14 = 100%. Each step adds 5%. Requires FOV=1.
 vip_gyro=Gyro Aim
 vip_gyro_desc=Hold L2 on foot and turn the controller to aim (off by default). Third / First Person: where it works (first person also when aiming down sights, R3). Sensitivity X (left/right) and Y (up/down): 10 = 1:1 (1-30). Invert X / Y: turn the other way.
 vip_gyro_tp=Gyro Third Person

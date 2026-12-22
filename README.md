@@ -30,7 +30,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **PS5 Pro (TAA / PSSR) preset**: The game uses the base PS5 graphics preset, for more FPS. **with TAA** gives the most FPS; **with PSSR** keeps the Pro's PSSR upscaler Use only one. Made By [Criminal](https://github.com/TheaCriminal) and Raul.
 
-- **Ultrawide 21:9 / 32:9**: for ultrawide monitors. The game renders 21:9 or 32:9 squeezed into the 16:9 signal (the PS5 only outputs 16:9), and your monitor stretches it back. The LPZ build skips Ultrawide if another patch owns the projection hook.
+- **Ultrawide 21:9 / 32:9** renders a wide image squeezed into the PS5's 16:9 signal. Use stretch mode on your monitor. Ultrawide pauses custom FOV. If you started the game with Ultrawide enabled, turn it off and restart the game to activate custom FOV.
 
 - **Weather fix**: on version 01.002.001 the weather gets stuck on sunny days (a game bug). This brings back rain, storms, hurricanes, fog and the four seasons.
 
@@ -47,7 +47,11 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
   | **L3** + | No clothing (yourself) | NPC no clothing (nearest person) | NPC no clothing (everyone within 30 m) | [Save to next slot](#rotating-saves) |
   | **R3** + | First person | — | Freecam | Gyro aim on / off |
 
-- **First person**: press **R3** + **D-pad Left** (this fork; upstream: D-pad Right) to switch between first and third person. Unlock hidden settings exposes the game’s own first-person FOV sliders.
+- **First person** is off by default. Set `First person=1` in `vipatch.txt` and restart the game. Hold **R3** and press **D-pad Left** to switch views in this fork. Upstream uses **D-pad Right**. The shortcut works independently of `FOV`.
+
+- **Field of view** is enabled by default with `FOV=1`. Both views start at the game's normal scale.
+  - For first person, enable `Unlock hidden settings=1` and open **Settings → VI-PATCH → Camera → First Person FOV**. Select 0 to use the game's own setting. Steps 1–74 scale that setting from 35% to 400%, with 14 at 100%. The payload remembers the step in `/data/vi-patch/fpfovrow.txt`.
+  - For third person, edit `fov=100` in `/data/vi-patch/fov.txt` while playing. The payload reads the percentage (30–400) about once a second.
 
 - **Skip intro logos**: the Rockstar logo movie is skipped, so the game goes straight to loading.
 
@@ -63,7 +67,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Unlock hidden settings (payload only)**: shows the settings game hide in the menu. **Camera → First Person** field of view and in vehicles, head bob, camera auto level, first person in cover / vehicles / ragdoll, hood camera, underwater and **Controller → First Person Aim and Look** first-person look and aim sensitivity and acceleration, plus mouse settings.
 
-- **[LPZ 2.0 compatibility](docs/lpz-compat.md)**. This branch disables VI-Patch FOV, ignores `FOV=1` and installs the localized menu once the game reaches the main menu. Use the matching language file from this branch.
+- **[LPZ 2.0 compatibility](docs/lpz-compat.md)**. LPZ XRS shares the projection code with FOV and Ultrawide. Set `FOV=0` and both Ultrawide options to 0 before using XRS. Use the matching language file from this branch for the localized menu.
 
 - **No clothing**: press **L3** + **D-pad Left** (this fork; upstream: hold D-pad Down + R3) to take the clothes off. Do it again to put them back on. Works on Jason and Lucia.
 
@@ -178,7 +182,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Unlock hidden settings=1
 > Ultrawide 21:9=0
 > Ultrawide 32:9=0
-> FOV=0
+> FOV=1
 > ```
 
 ### Rotating saves

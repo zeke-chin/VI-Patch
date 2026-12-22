@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline payload check. Requires capstone. Pass vi-patch.elf to verify the compiled menu too."""
+"""Offline menu, view and LPZ reserved-area checks. Requires capstone."""
 import re
 import struct
 import sys
@@ -63,6 +63,10 @@ def patch_tables(source):
         if name == "g_names":
             require([int(row[0], 16) for row in rows[-4:]] == [0x1F6B340, 0x151BF2C, 0x52BF070, 0x51D207E],
                     "menu entry sites must follow all data and caves")
+        if name == "gV":
+            require([int(row[0], 16) for row in rows[:2]] == [0x8F6A270, 0x8F6BFA8]
+                    and int(rows[-1][0], 16) == 0x196C03C,
+                    "FOV caves must come first and the shared projection site last")
         segments = {}
         group = groups[name] = {}
         for addr, size, before, after in sorted(rows, key=lambda r: int(r[0], 16)):
@@ -72,7 +76,8 @@ def patch_tables(source):
             require(a not in group, f"duplicate {addr} in {name}")
             for site in XRS:
                 if a < site + (7 if site == 0xA78625 else 8) and site < a+n:
-                    require(site == 0x196C03C and name in ("gW21", "gW32"), f"{name} uses XRS site")
+                    allowed = name == "gV" or (site == 0x196C03C and name in ("gW21", "gW32"))
+                    require(allowed and a == site, f"{name} uses XRS site")
             data = group[a] = bytes.fromhex(after)
             scan(data, addr)
             # Short edits can consist entirely of a rel32, with the opcode outside the patch.
@@ -93,7 +98,16 @@ def patch_tables(source):
                                0x8F6B912: 0xE810040, 0x8F6B921: 0xE810060}.items():
                 require(refs.get(pc) == target, f"menu reference at {pc:#x}")
     require({"g_names", "gNPC", "gW21", "gW32", "gHZK"} <= groups.keys(), "missing groups")
-    require("gV" not in groups and '{"FOV",' not in source, "FOV still registered")
+    require("gV" in groups and '{"FOV", 1, 6, gV}' in source, "missing FOV group")
+    view = groups["gV"]
+    require(set(view) == XRS | {0x8F6A270, 0x8F6BFA8}, "unexpected FOV sites")
+    for site, entry in ((0xA7A35B, 0x8F6A270), (0xA7A44C, 0x8F6A27A),
+                        (0xA78625, 0x8F6A28E), (0x196C03C, 0x8F6A2C1)):
+        instr = next(MD.disasm(view[site], site))
+        require(instr.mnemonic == "jmp" and instr.operands[0].imm == entry,
+                f"incorrect view destination at {site:#x}")
+    require(0xE7C7F80 in disassemble(0x8F6A270, view[0x8F6A270]).values(), "missing live FOV scale")
+    require(b"\x81\xf9\x00\x84\x00\x00" in groups["g2"][0x8F692E0], "missing R3 + Left switch")
     return groups
 
 
@@ -145,11 +159,13 @@ def main():
     if len(sys.argv) == 2:
         elf = Path(sys.argv[1]).read_bytes()
         require(elf.startswith(b"\x7fELF") and b"/dev/klog" not in elf, "invalid ELF or klog path")
-        for group in (menu, groups["gNPC"]):
+        for group in (menu, groups["gNPC"], groups["gV"], groups["g2"]):
             for a, data in group.items():
                 require(data.hex().encode() + b"\0" in elf, f"ELF missing patch bytes for {a:#x}")
-        require(b"FOV=1 ignored" in elf and b"/fov.txt" not in elf, "ELF FOV policy")
-    print(f"LPZ OK: {sum(map(len, groups.values()))} plines, {len(groups)} arrays, 23 rows, caves decoded")
+        require(b"FOV=1 ignored" not in elf and b"/fov.txt" in elf and b"/fpfovrow.txt" in elf,
+                "missing live FOV configuration")
+    print(f"Layout OK: {sum(map(len, groups.values()))} plines, {len(groups)} arrays, 23 rows, caves decoded")
+    print("FOV shares projection sites with LPZ XRS. Disable FOV and ultrawide when using XRS.")
 
 
 if __name__ == "__main__":
