@@ -44,7 +44,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
   | | D-pad Left | D-pad Right | D-pad Up | D-pad Down |
   |---|---|---|---|---|
-  | **L3** + | No clothing (yourself) | NPC no clothing (nearest person) | NPC no clothing (everyone within 30 m) | — |
+  | **L3** + | No clothing (yourself) | NPC no clothing (nearest person) | NPC no clothing (everyone within 30 m) | [Save to next slot](#rotating-saves) |
   | **R3** + | First person | — | Freecam | Gyro aim on / off |
 
 - **First person**: press **R3** + **D-pad Left** (this fork; upstream: D-pad Right) to switch between first and third person. Unlock hidden settings exposes the game’s own first-person FOV sliders.
@@ -57,7 +57,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Custom radio (payload only)**: a new **Custom** station in the radio wheel that plays **your own music**. Put **MP3, FLAC, OGG or WAV** files in `/data/vi-patch/radio/` or in a folder called `radio` on a USB drive. In a car, open the radio wheel and pick **Custom** (the [VI icon](https://github.com/ZiZc3/VI-Patch/blob/main/src/icon/custom-icon-flat.png)).
   - **Folders:** make folders inside `radio`, one per playlist (up to 16). Each one shows its own name and picture in the wheel (put a `cover.png` or `cover.jpg` in the folder).
-  - **Controls:** **R2 / L2** (wheel open) = next / previous song · **L3** (wheel open) = next folder (this fork has no L3 + D-pad song skip: L3 + D-pad is clothes).
+  - **Controls:** **R2 / L2** (wheel open) = next / previous song · **L3** (wheel open) = next folder.
 > [!NOTE]
 > **Custom radio** needs Unlock hidden settings = 1 to show song names, folder names and covers in the radio wheel.
 
@@ -108,7 +108,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 Most patches work with **both**. A few don't:
 
-- 📦 **Payload only:** Custom radio · Unlock hidden settings · Color filter · 120 Hz switch
+- 📦 **Payload only:** Rotating saves · Custom radio · Unlock hidden settings · Color filter · 120 Hz switch
 - 📄 **XML only:** Unlock FPS
 
 > [!NOTE]
@@ -128,15 +128,24 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 
 ## Run Payload
 
+> [!IMPORTANT]
+> **By default, this fork saves every five minutes, overwriting one manual slot at a time from 11 to 15.**
+> To keep those saves, set `Rotating saves=0` or [choose different slots](#rotating-saves) before starting GTA VI.
+> Fully close the game before switching from a test build.
+
 1. Send `vi-patch.elf` with your payload loader **before** you start the game.
 2. Start the game.
-3. 60 FPS and Weather fix on by default. and you can enable other patches in `/data/vi-patch/vipatch.txt`
+3. Adjust patches in `/data/vi-patch/vipatch.txt` and restart the game to apply changes.
 
 > [!TIP]
 > **Choose your patches** in `/data/vi-patch/vipatch.txt` (made on the first run). Set a patch to `1` for on or `0` for off, then send the payload again before you start the game.
 >
 > ```ini
 > Language=auto
+> Rotating saves=1
+> Rotating save slots=11-15
+> Rotating save minutes=5
+> Rotating save debug=0
 > 60 FPS=1
 > 40 FPS=0
 > 120 Hz=1
@@ -171,6 +180,37 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Ultrawide 32:9=0
 > FOV=0
 > ```
+
+### Rotating saves
+
+The payload uses the game's story mode save system on PPSA38500 01.002.001. Enable autosave in the
+game. New installations and older configs without rotating save settings get these defaults in
+`/data/vi-patch/vipatch.txt`. Existing settings, including `Rotating saves=0`, are preserved.
+
+```ini
+Rotating saves=1
+Rotating save slots=11-15
+Rotating save minutes=5
+Rotating save debug=0
+```
+
+**L3 + D-pad Down** requests a save immediately. Both triggers use the same physical slots, regardless
+of menu sorting. After a confirmed save the rotation advances, wrapping from 15 to 11 by default.
+Five saves at five-minute intervals span about 20 minutes from oldest to newest. The timer restarts
+when a save finishes. If the player or save system is busy, it checks again after five seconds.
+Missed saves never stack up.
+
+- `Rotating saves=0` disables both triggers. To keep just the shortcut, leave the switch on and
+  use `Rotating save minutes=0`.
+- Choose a range within 1–15, such as `11-11` for one slot. **Selected manual saves are replaced without a prompt.**
+- Use 0–1440 whole minutes. For testing, replace the minutes line with `Rotating save seconds=5`
+  (5–86400 whole seconds). Duplicate keys, mixed units or incomplete settings disable rotation.
+- The optional `Rotating save debug=1` shows startup and successful save notifications. By default these
+  go only to `/data/vi-patch/rotsave.log`. Failures and a paused rotation still show a warning.
+
+Put comments on separate lines and restart the game after edits. If a write cannot be confirmed,
+rotation pauses for the session. Check the save before restarting. The payload remembers the next
+slot in `/data/vi-patch/rotsave.next`.
 
 ### Payload Manager
 

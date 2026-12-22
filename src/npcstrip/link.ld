@@ -2,6 +2,11 @@
 ENTRY(npc_entry)
 
 NS_S            = 0xE806000;   /* struct NS, 0x8000 B (npc.c) */
+RS_S            = 0xE814000;
+IMAGE           = 0;
+SAVE_NAME       = 0xC045230;
+SAVE_AUTO       = 0x658FBD9;
+SAVE_NEXT       = 0x658FC55;
 G_PAD0          = 0xE063630;   /* pad 0 (vipatch.c PAD0_HELD - 0x30) */
 G_SCRIPTLOCK    = 0xE6B6F10;
 G_OUTFITLOCK    = 0xB0F8B50;
@@ -31,8 +36,13 @@ G_FNOP          = 0x12D0;
 
 SECTIONS {
   . = 0xE804000;
-  .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) }
+  .text : { npc.o(.text.entry) npc.o(.text* .rodata* .data*) }
   ASSERT(. <= 0xE806000, "npc code too big (0xE806000 = NS_S)")
+  . = 0xE812000;
+  .rotsave : { rotsave.o(.text.entry) rotsave.o(.text* .rodata* .data*) }
+  ASSERT(. <= RS_S, "rotating save code too big")
+  .got : { *(.got*) }
+  ASSERT(SIZEOF(.got) == 0, "own block needs RIP-relative symbols, not a GOT")
   .bss : { *(.bss*) *(COMMON) }
   ASSERT(SIZEOF(.bss) == 0, "npc: no globals, state goes in NS_S")
   /DISCARD/ : { *(.eh_frame*) *(.comment) *(.note*) }

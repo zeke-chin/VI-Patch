@@ -82,7 +82,7 @@ def patch_tables(source):
                     check_address(dest, f"possible rel32 at {addr}", 5)
             # Stitch compiler output split across plines. Gyro constants and menu records are data.
             if (0x8F692DC <= a < 0x8F6C000 or 0xE800000 <= a < 0xE800800
-                    or 0xE802000 <= a < 0xE806000):
+                    or 0xE802000 <= a < 0xE806000 or 0xE812000 <= a < 0xE814000):
                 start, chunk = segments.pop(a, (a, b""))
                 segments[a+n] = (start, chunk + data)
         refs = {}
@@ -124,11 +124,15 @@ def check_menu(menu, defines):
 def main():
     require(len(sys.argv) <= 2, "usage: check_lpz.py [vi-patch.elf]")
     source = "\n".join((HERE / f).read_text() for f in (
-        "patches.h", "npc_cave.h", "vipatch.c", "lang.h", "ri_cave.h", "ri_iconhook.h", "iconpick2.h"))
+        "patches.h", "npc_cave.h", "npcstrip/rotsave.h", "rotsave.h", "vipatch.c",
+        "lang.h", "ri_cave.h", "ri_iconhook.h", "iconpick2.h"))
     defines = {k: int(v, 16) for k, v in re.findall(r'^#define\s+(\w+)\s+(0x[0-9a-fA-F]+)', source, re.M)}
     for key, value in defines.items():
         check_address(value, key)
     groups = patch_tables(source)
+    require(defines["RS_ENTRY"] == 0xE812000 and defines["RS_STATE"] == 0xE814000,
+            "rotating saves must follow the menu names pool")
+    require(defines["RS_ENTRY"] in groups["gNPC"], "missing rotating save code")
     menu = groups["g_names"]
     check_menu(menu, defines)
     for blob, where in (("OL", "OL_CAVE"), ("CAP", "CAP_CAVE"), ("RI_CAVE", "RI_CAVE"),
@@ -141,8 +145,9 @@ def main():
     if len(sys.argv) == 2:
         elf = Path(sys.argv[1]).read_bytes()
         require(elf.startswith(b"\x7fELF") and b"/dev/klog" not in elf, "invalid ELF or klog path")
-        for a, data in menu.items():
-            require(data.hex().encode() + b"\0" in elf, f"ELF missing menu bytes for {a:#x}")
+        for group in (menu, groups["gNPC"]):
+            for a, data in group.items():
+                require(data.hex().encode() + b"\0" in elf, f"ELF missing patch bytes for {a:#x}")
         require(b"FOV=1 ignored" in elf and b"/fov.txt" not in elf, "ELF FOV policy")
     print(f"LPZ OK: {sum(map(len, groups.values()))} plines, {len(groups)} arrays, 23 rows, caves decoded")
 

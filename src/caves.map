@@ -104,3 +104,5 @@ own    | 0xE806000 | 0xE80E000   | NPC no clothing        |          | fork only
 own    | 0xE80F6D0 | 0xE80FBD0   | Unlock hidden settings |          | row records 7-22 (16 x 80 B)
 own    | 0xE810040 | 0xE8103E0   | Unlock hidden settings |          | tab descriptor, vtable, lookup table, rows 0-6
 own    | 0xE810400 | 0xE812000   | Unlock hidden settings |          | names pool: 7 KiB, including 4632 string bytes
+own    | 0xE812000 | 0xE814000   | Rotating saves         |          | npcstrip/rotsave.c, executor stub + tick
+own    | 0xE814000 | 0xE814100   | Rotating saves         |          | struct RS (npcstrip/rotsave.h)
