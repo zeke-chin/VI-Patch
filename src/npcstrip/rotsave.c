@@ -152,7 +152,7 @@ static void finish(struct RS *s, u64 now, u32 event) {
             s->quick_slot = s->quick_slot == s->quick_last ? s->quick_first : s->quick_slot + 1;
             s->quick_completed = s->generation;
         } else {
-            s->slot = s->slot == s->last ? s->first : s->slot + 1;
+            rs_advance_timer(s);
             s->completed = s->generation;
         }
     }

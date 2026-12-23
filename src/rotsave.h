@@ -54,29 +54,44 @@ static void rs_event(const uint32_t *e) {
     }
 }
 
-static unsigned rs_next(const char *path, unsigned first, unsigned last) {
-    unsigned next = first;
-    FILE *f = fopen(path, "r");
-    if (f) {
-        char buf[32], *end;
-        if (fgets(buf, sizeof buf, f)) {
-            long n = strtol(buf, &end, 10);
-            if ((!*end || *end == '\n') && n >= 1 && n <= 15 &&
-                (unsigned)n > first && (unsigned)n <= last + 1) next = n - 1;
-        }
-        fclose(f);
-    }
-    return next;
+static unsigned rs_read_slot(FILE *f, unsigned first, unsigned last) {
+    char buf[32], *end;
+    if (!f || !fgets(buf, sizeof buf, f)) return first;
+    long n = strtol(buf, &end, 10);
+    if (n < 1 || n > 15 || (unsigned)n <= first || (unsigned)n > last + 1) return first;
+    if (*end == '\r') ++end;
+    return !*end || *end == '\n' ? (unsigned)n - 1 : first;
+}
+
+/* Line 1 remains the next physical slot. An older file ends there. Once
+ * the next write is a history slot it already identifies the cycle exactly. */
+static void rs_load_cursors(struct RS *s) {
+    FILE *f = fopen(RS_NEXT, "r");
+    s->slot = rs_read_slot(f, s->first, s->last);
+    if (rs_five_slots(s))
+        s->history_slot = s->slot >= s->first + 2 ? s->slot : rs_read_slot(f, s->first + 2, s->last);
+    if (f) fclose(f);
+    f = fopen(QS_NEXT, "r");
+    s->quick_slot = rs_read_slot(f, s->quick_first, s->quick_last);
+    if (f) fclose(f);
 }
 
 /* Acknowledge each cursor separately. A quick save and a timer save can both
  * complete between polls, and an I/O failure on one must not lose the other. */
-static void rs_store_cursor(const char *path, const char *tmp, unsigned channel, unsigned slot,
-                            unsigned completed, unsigned persisted, size_t ack) {
-    if (completed == persisted || slot > 14) return;
+static void rs_store_cursor(const struct RS *s, unsigned channel) {
+    int quick = channel == RS_QUICK;
+    unsigned completed = quick ? s->quick_completed : s->completed;
+    if (completed == (quick ? s->quick_persisted : s->persisted)) return;
+    unsigned slot = quick ? s->quick_slot : s->slot;
+    if (slot > 14) return;
+    const char *path = quick ? QS_NEXT : RS_NEXT;
+    const char *tmp = quick ? QS_NEXT ".tmp" : RS_NEXT ".tmp";
+    size_t ack = quick ? offsetof(struct RS, quick_persisted) : offsetof(struct RS, persisted);
     mkdir(RS_DIR, 0777);
     FILE *f = fopen(tmp, "w");
     int ok = f && fprintf(f, "%u\n", slot + 1) > 0;
+    if (ok && !quick && rs_five_slots(s))
+        ok = fprintf(f, "%u\n", s->history_slot + 1) > 0;
     if (f && fclose(f)) ok = 0;
     if (!ok || rename(tmp, path)) {
         if (!(rs_io_error & channel)) rs_message(0, "Could not remember next slot in %s", path);
@@ -94,10 +109,8 @@ static int rs_pending(const struct RS *s) {
 static void rs_persist(void) {
     struct RS s;
     if (phys_rw(g_base + RS_STATE, &s, sizeof s, 0) || s.stage || !rs_pending(&s)) return;
-    rs_store_cursor(RS_NEXT, RS_NEXT ".tmp", RS_TIMER, s.slot, s.completed, s.persisted,
-                    offsetof(struct RS, persisted));
-    rs_store_cursor(QS_NEXT, QS_NEXT ".tmp", RS_QUICK, s.quick_slot, s.quick_completed,
-                    s.quick_persisted, offsetof(struct RS, quick_persisted));
+    rs_store_cursor(&s, RS_TIMER);
+    rs_store_cursor(&s, RS_QUICK);
 }
 
 /* Only change the first five bytes, inside the aligned qword at site - 2.
@@ -166,13 +179,13 @@ static void rs_attach(void) {
     if (s.enabled && rs_site(RS_UNKNOWN) == RS_HOOKED) return;
     s = g_rs;
     s.enabled = 0;
-    s.slot = rs_next(RS_NEXT, s.first, s.last);
-    s.quick_slot = rs_next(QS_NEXT, s.quick_first, s.quick_last);
+    rs_load_cursors(&s);
     if (phys_rw(g_base + RS_STATE, &s, sizeof s, 1) || rs_site(RS_HOOKED) != RS_HOOKED ||
         phys_rw(g_base + RS_STATE, &g_rs.enabled, 4, 1)) { rs_fail(); return; }
     if (g_rs.enabled & RS_TIMER)
-        rs_message(0, "Rotating saves ready: slots %u-%u, next %u, interval %u sec",
-                   s.first + 1, s.last + 1, s.slot + 1, rs_interval_seconds(&g_rs));
+        rs_message(0, "Rotating saves ready: slots %u-%u, next %u, interval %u sec, %s",
+                   s.first + 1, s.last + 1, s.slot + 1, rs_interval_seconds(&g_rs),
+                   rs_five_slots(&s) ? "two recent, three history" : "sequential");
     if (g_rs.enabled & RS_QUICK)
         rs_message(0, "Quick save ready: slots %u-%u, next %u", s.quick_first + 1, s.quick_last + 1, s.quick_slot + 1);
 }

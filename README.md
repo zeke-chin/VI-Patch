@@ -210,15 +210,25 @@ Slot numbers refer to physical saves regardless of the order shown in the game's
 |---|---|---|
 | 1–8 | Reserved for saving from the game menu | Game UI |
 | 9–10 | Press **L3 + D-pad Down** to alternate quick saves | Confirmation with slot number after success, or a reason if unavailable |
-| 11–15 | Timer, every five minutes | Silent, including failures |
+| 11–12 | First two timer saves in each group of three | Silent, including failures |
+| 13–15 | Every third timer save, cycling through these slots | Silent, including failures |
+
+The timer still writes one save every five minutes. With five slots the default order is
+`11 → 12 → 13 → 11 → 12 → 14 → 11 → 12 → 15`, then it repeats. After the first cycle,
+each successful write leaves the newest save and four older ones from roughly 5, 10, 15–25
+and 30–40 minutes ago. Delayed writes and breaks in play can widen those gaps.
+Any five-slot timer range uses this pattern relative to its first slot. Other range sizes
+keep cycling in order.
 
 A quick save leaves the timer and its next slot unchanged. When both come due together,
 the shortcut goes first. Pressing it during a pending save reports that the game is busy.
 The timer rechecks temporary blocks every five seconds. Missed intervals never stack up.
 
 Each rotation advances only on confirmed success. The payload records the next slots
-in `/data/vi-patch/quicksave.next` and `/data/vi-patch/rotsave.next`. If a write cannot
-be confirmed, both pause for the session. Check the save before restarting the game.
+in `/data/vi-patch/quicksave.next` and `/data/vi-patch/rotsave.next`. With five timer slots,
+the second line of `rotsave.next` tracks which of the three history slots comes next.
+Upgrading from a single-line file preserves the next physical slot. If a write cannot be
+confirmed, both rotations pause for the session. Check the save before restarting the game.
 
 - `Quick save=0` disables the shortcut. `Rotating saves=0` or a zero-minute interval stops the timer.
 - Choose separate ranges within 1–15. Use `9-9` to keep just one quick save.

@@ -182,6 +182,7 @@ static void load_config(int n) {
                        "# Gyro aim: R3 + D-pad Down or VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV=1 enables the VI-PATCH first-person FOV row and third-person fov.txt. Use FOV=0 with LPZ XRS.\n"
                        "# Rotating saves silently overwrite slots 11-15 every 5 minutes. Rotating saves=0 stops the timer.\n"
+                       "# With five slots, every third timer save uses the next of the last three slots.\n"
                        "# L3 + D-pad Down alternates quick saves in slots 9-10 with feedback. Quick save=0 stops the shortcut.\n"
                        "# Keep the two ranges separate. Rotating save debug=1 adds details to rotsave.log only.\n"
                        "# For testing replace Rotating save minutes with Rotating save seconds (5-86400). Never set both.\n"
@@ -267,8 +268,9 @@ static void load_config(int n) {
         g_rs = (struct RS){0};
         notify("存档插件已停用，请检查配置和槽位是否重叠");
     } else {
-        lg("Rotating saves=%u, slots %u-%u, interval %u sec. Quick save=%u, slots %u-%u",
+        lg("Rotating saves=%u, slots %u-%u, interval %u sec, %s. Quick save=%u, slots %u-%u",
            !!(g_rs.enabled & RS_TIMER), g_rs.first + 1, g_rs.last + 1, rs_interval_seconds(&g_rs),
+           rs_five_slots(&g_rs) ? "two recent, three history" : "sequential",
            !!(g_rs.enabled & RS_QUICK), g_rs.quick_first + 1, g_rs.quick_last + 1);
     }
     if (!seen_lang && (f = fopen(CFG, "a"))) {                            /* config from an older payload: add the Language line */

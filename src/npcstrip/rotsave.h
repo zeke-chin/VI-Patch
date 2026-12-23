@@ -15,8 +15,29 @@ struct RS {
     unsigned quick_first, quick_last, quick_slot;
     unsigned quick_completed, quick_persisted;
     unsigned quick;   /* source latched from verification through completion */
+    unsigned history_slot;  /* next of the three older saves while slot cycles through the first two */
 };
 _Static_assert(sizeof(struct RS) <= 0x100, "RS_STATE reservation");
+
+static inline int rs_five_slots(const struct RS *s) {
+    return s->last - s->first == 4;
+}
+
+/* With five slots the timer repeats A B C, A B D, A B E. slot is always
+ * the physical destination, including when resuming a single-line cursor. */
+static inline void rs_advance_timer(struct RS *s) {
+    if (!rs_five_slots(s)) {
+        s->slot = s->slot == s->last ? s->first : s->slot + 1;
+    } else if (s->slot == s->first) {
+        s->slot++;
+    } else if (s->slot == s->first + 1) {
+        s->slot = s->history_slot >= s->first + 2 && s->history_slot <= s->last
+                  ? s->history_slot : s->first + 2;
+    } else {
+        s->history_slot = s->slot == s->last ? s->first + 2 : s->slot + 1;
+        s->slot = s->first;
+    }
+}
 
 static inline unsigned rs_interval_seconds(const struct RS *s) {
     if (!(s->enabled & RS_TIMER)) return 0;

@@ -173,11 +173,56 @@ static void check_notices(void) {
     }
 }
 
+static void check_cursor_resume(void) {
+    /* Fit every configured range, including the original sequential policy
+     * for any size other than five. Simulate a relaunch after every write. */
+    static const unsigned pattern[] = {0, 1, 2, 0, 1, 3, 0, 1, 4};
+    for (unsigned first = 0; first < 15; ++first) {
+        for (unsigned count = 1; count <= 15 - first; ++count) {
+            struct RS cfg = {.first = first, .last = first + count - 1, .enabled = RS_TIMER};
+            live = cfg;
+            rs_load_cursors(&live);
+            unsigned period = count == 5 ? 9 : count;
+            for (unsigned i = 0; i < period; ++i) {
+                assert(live.slot == first + (count == 5 ? pattern[i] : i));
+                rs_advance_timer(&live);
+                live.completed = i + 1;
+                rs_persist();
+                assert(!rs_pending(&live));
+                struct RS restarted = cfg;
+                rs_load_cursors(&restarted);
+                assert(restarted.slot == live.slot && restarted.history_slot == live.history_slot);
+                live = restarted;
+            }
+            assert(live.slot == first);
+            assert(!unlink(RS_NEXT));
+        }
+    }
+    /* Legacy cursors must keep the selected physical slot, even in the
+     * middle of a cycle. Ignore stale, invalid or missing history slots. */
+    const struct { const char *data; unsigned next, history; } cases[] = {
+        {"11\n", 11, 13}, {"12\n", 12, 13}, {"13\n", 13, 13}, {"14\n", 14, 14},
+        {"15\n", 15, 15}, {"12\n15\n", 12, 15}, {"11\n14\n", 11, 14},
+        {"12\n10\n", 12, 13}, {"12\n16\n", 12, 13}, {"12\n14x", 12, 13},
+        {"15\n13\n", 15, 15}, {"0\n", 11, 13}, {"x", 11, 13}
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        FILE *f = fopen(RS_NEXT, "w");
+        assert(f && fputs(cases[i].data, f) >= 0 && !fclose(f));
+        live = rs_initial;
+        rs_load_cursors(&live);
+        assert(live.slot + 1 == cases[i].next && live.history_slot + 1 == cases[i].history);
+    }
+    assert(!unlink(RS_NEXT));
+    live = (struct RS){0};
+}
+
 int main(void) {
     char dir[] = "/tmp/rs-payload.XXXXXX";
     assert(mkdtemp(dir) && !chdir(dir));
     check_defaults();
     check_quick_config();
+    check_cursor_resume();
     check("1", NULL, NULL, 0, 0);
     check("1", "11-11", NULL, 0, 0);
     check("1", NULL, "0", 0, 0);
@@ -206,7 +251,9 @@ int main(void) {
     assert(g_rs.enabled && g_rs.first == 10 && g_rs.last == 10 && !g_rs.minutes);
     FILE *f = fopen(RS_NEXT, "w");
     assert(f && fprintf(f, "14\n") > 0 && !fclose(f));
-    assert(rs_next(RS_NEXT, g_rs.first, g_rs.last) == 10);
+    struct RS restored = g_rs;
+    rs_load_cursors(&restored);
+    assert(restored.slot == 10);
     /* The payload is the only verifier. It must reject a missing site and
      * failed acknowledgements, and return the correct request ID on success. */
     uint32_t event[] = {1, RS_VERIFY, 10, 42};
@@ -232,13 +279,16 @@ int main(void) {
     assert(!rmdir(QS_NEXT ".tmp"));
     rs_persist();
     assert(live.quick_persisted == 43 && !rs_pending(&live) && !rs_io_error);
-    assert(rs_next(QS_NEXT, 8, 9) == 9);
-    assert(rs_next(QS_NEXT, 6, 7) == 6);
+    rs_load_cursors(&restored);
+    assert(restored.quick_slot == 9);
+    restored.quick_first = 6;
+    restored.quick_last = 7;
+    rs_load_cursors(&restored);
+    assert(restored.quick_slot == 6);
     check("1", "11-15", "5", 0, 1);
-    assert(rs_next(RS_NEXT, g_rs.first, g_rs.last) == 10);
     live.enabled = 0;
     rs_attach();
-    assert(live.quick_slot == 9 && live.slot == 10);
+    assert(live.quick_slot == 9 && live.slot == 10 && live.history_slot == 12);
     fail_ack = 1;
     int before = notices;
     event[2] = 9 | RS_QUICK_EVENT;

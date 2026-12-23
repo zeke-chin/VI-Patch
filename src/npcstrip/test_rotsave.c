@@ -101,6 +101,64 @@ static void complete(int observed, unsigned result) {
     assert(stage() == IDLE);
 }
 
+static void check_retention(void) {
+    static const unsigned order[] = {11, 12, 13, 11, 12, 14, 11, 12, 15};
+    unsigned written[5] = {0};
+    RS_S.last = 14;
+    RS_S.history_slot = 12;
+    RS_S.minutes = 5;
+    RS_S.due = 0;
+    tick(1, 0);
+    /* Age is measured in successful timer intervals, excluding the time
+     * needed to write. Test all three age sets across repeated wraps. */
+    for (unsigned n = 1; n <= 27; ++n) {
+        unsigned expected = order[(n - 1) % 9] - 1;
+        unsigned before = requests;
+        tick(299999, 0);
+        assert(requests == before && !RS_S.checking);
+        tick(1, 0);
+        assert(RS_S.checking == CHECK_TIMER && RS_S.slot == expected);
+        acknowledge();
+        complete(1, 0);
+        assert(requests == before + 1 && RS_S.due == now + 300000);
+        assert(last == RS_SAVED && !hotkey && event_slot == expected && SLOT == expected);
+        written[expected - 10] = n;
+        if (n < 9) continue;
+        unsigned ages = 0;
+        for (unsigned i = 0; i < 5; ++i) {
+            assert(written[i] && n - written[i] <= 8);
+            ages |= 1u << (n - written[i]);
+        }
+        assert(ages == (7u | (1u << (3 + n % 3)) | (1u << (6 + n % 3))));
+    }
+    assert(RS_S.slot == 10 && RS_S.history_slot == 12);
+}
+
+static void check_timer_failure(void) {
+    /* While slot 14 is due, a block, a failed write and a quick save
+     * must all leave that target intact. Only success advances to 15. */
+    RS_S.slot = RS_S.history_slot = 13;
+    unsigned completed = RS_S.completed;
+    wanted = 1;
+    tick(300000, 0);
+    assert(!RS_S.checking && RS_S.due == now + 5000);
+    wanted = 0;
+    tick(5000, 0);
+    acknowledge();
+    complete(1, 2);
+    assert(last == RS_FAILED && !hotkey && RS_S.completed == completed);
+    assert(RS_S.slot == 13 && RS_S.history_slot == 13);
+    u64 due = RS_S.due;
+    submit();
+    complete(2, 0);
+    assert(hotkey && RS_S.slot == 13 && RS_S.history_slot == 13 && RS_S.due == due);
+    tick(due - now, 0);
+    acknowledge();
+    complete(1, 0);
+    assert(last == RS_SAVED && event_slot == 13 && !hotkey);
+    assert(RS_S.slot == 10 && RS_S.history_slot == 14);
+}
+
 int main(void) {
     /* No stand-in for hooked(). Reading the fake game text must fault here. */
     size_t page = (size_t)sysconf(_SC_PAGESIZE);
@@ -278,22 +336,9 @@ int main(void) {
         assert(last == RS_SAVED && RS_S.slot == 11 - i && RS_S.due == now + 5000);
     }
     RS_S.seconds = 0;
-    /* Five-minute defaults cover five slots and wrap exactly once. */
-    RS_S.last = 14;
-    RS_S.minutes = 5;
-    RS_S.due = 0;
-    tick(1, 0);
-    for (unsigned n = 10; n <= 14; n++) {
-        before = requests;
-        tick(299999, 0);
-        assert(requests == before && !RS_S.checking);
-        tick(1, 0);
-        assert(RS_S.checking == CHECK_TIMER && RS_S.slot == n);
-        acknowledge();
-        complete(1, 0);
-        assert(requests == before + 1 && RS_S.due == now + 300000);
-    }
-    assert(RS_S.slot == 10);
+    check_retention();
+    check_timer_failure();
+    RS_S.quick_slot = 8;
     /* The shortcut wins a simultaneous deadline. The timer is still due
      * after the quick save and accepts no second request while checking. */
     RS_S.due = now + 1001;
@@ -320,7 +365,7 @@ int main(void) {
     assert(last == RS_FAILED && hotkey && RS_S.quick_slot == 9 && RS_S.due == due);
     submit();
     complete(1, 0);
-    assert(RS_S.slot == 11 && RS_S.quick_slot == 8 && RS_S.due == due);
+    assert(RS_S.slot == 11 && RS_S.history_slot == 14 && RS_S.quick_slot == 8 && RS_S.due == due);
     RS_S.enabled = RS_TIMER;
     before = requests;
     press();
